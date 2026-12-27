@@ -1,6 +1,6 @@
 # inventory-api
 
-Inventory API for a small shop. It has Employee sign-in with database Sessions and a health check. Every endpoint except `GET /health` and `POST /auth/login` requires a signed-in Employee.
+Inventory API for a small shop. It has Employee sign-in with database Sessions, creation of Employees by an Admin, and a health check. Every endpoint except `GET /health` and `POST /auth/login` requires a signed-in Employee.
 
 ## Requirements
 
@@ -103,6 +103,8 @@ Error bodies:
 - `400 {"error":"validation_error","details":[{"field":"email","message":"..."}]}`: an invalid body, including a body that is not JSON or is malformed JSON (`field` is `body` then).
 - `401 {"error":"unauthorized"}`: no Session, an unknown Session, or an expired Session.
 - `401 {"error":"invalid_credentials"}`: an unknown email or a wrong password; the same body for both.
+- `403 {"error":"forbidden"}`: signed in, but the Role is not allowed.
+- `409 {"error":"email_taken"}`: another Employee already has this email, in any letter case.
 - `413 {"error":"payload_too_large"}`: the JSON body is larger than the parser's limit (100 KB, the Express default).
 - `415 {"error":"unsupported_media_type"}`: the JSON body declares a charset that is not a UTF charset (for example `latin1`), or a `Content-Encoding` the server cannot decode.
 
@@ -138,6 +140,32 @@ Requires a Session. Answers `200` with the signed-in Employee: `{"id":1,"email":
 curl -i -b jar.txt http://localhost:3000/auth/me
 ```
 
+### `POST /employees`
+
+Requires a Session and the Admin Role. An Admin creates a Worker or another Admin. Body: `{"email": "...", "name": "...", "password": "...", "role": "worker"}`, all required, no other fields.
+
+- Email: trimmed and lower-cased, at most 254 characters, a simple format check (one `@`, a dot in the domain, no whitespace).
+- Name: trimmed, 1 to 100 characters.
+- Password: normalized to Unicode NFKC and not trimmed; 15 to 128 characters, counted as code points after normalization. No character-class rules.
+- Role: `admin` or `worker`.
+
+The checks run in this order, and the first failure answers:
+
+1. Session: `401 {"error":"unauthorized"}`.
+2. Role: `403 {"error":"forbidden"}` when the signed-in Employee is not an Admin, for example a Worker.
+3. Body: `400 validation_error`, with each failing field in `details`. A malformed JSON body is a `400` too, but only at this step: an anonymous request gets `401` and a Worker gets `403`, whatever the body.
+4. Uniqueness: `409 {"error":"email_taken"}`. The unique index on the email decides, so of two simultaneous requests with the same email, one gets `201` and the other `409`.
+
+On success: `201` with the new Employee, without password data: `{"id":2,"email":"w@shop.test","name":"Will Worker","role":"worker","createdAt":"2026-01-01T10:00:00.000Z"}`.
+
+```sh
+curl -i -b jar.txt -X POST http://localhost:3000/employees \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"w@shop.test","name":"Will Worker","password":"correct horse battery staple","role":"worker"}'
+```
+
+**Role rule.** A route that needs a Role uses the Role guard `requireRole(role)` from `src/auth/require-role.ts`. It goes after the authentication middleware and before the route's JSON parser, so an invalid body never turns a `403` into a `400`.
+
 ### `GET /health`
 
 Reports whether the server and its database respond. It runs `select 1` against the database.
@@ -157,6 +185,7 @@ src/
     password.ts     scrypt password hashing and verification (ADR 0003)
     cookie.ts       session cookie name and attributes
     middleware.ts   authentication middleware: requires a valid Session
+    require-role.ts Role guard: requireRole(role) answers 403 for another Role
   employees/
     employees.ts    createEmployee (the single create function) and lookup by email
   sessions/
@@ -171,6 +200,7 @@ src/
   routes/
     health.ts       GET /health
     auth.ts         POST /auth/login, POST /auth/logout, GET /auth/me
+    employees.ts    POST /employees
 drizzle/            generated SQL migrations, committed to git; meta/_journal.json
                     is the drizzle-kit index the migrator reads
 tests/              Vitest + Supertest tests

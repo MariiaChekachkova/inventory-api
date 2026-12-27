@@ -3,6 +3,7 @@ import type { Database } from "./db/client.js";
 import { authenticate } from "./auth/middleware.js";
 import type { HashParams } from "./auth/password.js";
 import { authRouter, loginRouter } from "./routes/auth.js";
+import { employeesRouter } from "./routes/employees.js";
 import { healthRouter } from "./routes/health.js";
 import { validationErrorBody } from "./validation.js";
 
@@ -26,6 +27,7 @@ export function createApp({ db, clock, cookieSecure, hashParams }: AppDeps): Exp
   // Everything below requires a valid Session, including unknown paths.
   app.use(authenticate({ db, clock, cookieSecure }));
   app.use(authRouter({ db, cookieSecure }));
+  app.use(employeesRouter({ db, clock, hashParams }));
 
   app.use(bodyParserErrorHandler);
   return app;
