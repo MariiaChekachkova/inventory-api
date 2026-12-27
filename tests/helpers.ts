@@ -1,0 +1,119 @@
+import type { Express } from "express";
+import request from "supertest";
+import { createApp } from "../src/app.js";
+import type { HashParams } from "../src/auth/password.js";
+import { createDb, runMigrations, type Database } from "../src/db/client.js";
+import { createEmployee, type Employee, type Role } from "../src/employees/employees.js";
+
+/** Light scrypt parameters. Tests only: production code never passes hashing parameters. */
+export const LIGHT_HASH_PARAMS: HashParams = { N: 2 ** 10, r: 8, p: 1 };
+
+/** A fresh in-memory database with the real migrations. */
+export function createTestDb(): Database {
+  const db = createDb(":memory:");
+  runMigrations(db);
+  return db;
+}
+
+/** A clock the test can move. Starts on a whole second so cookie `Expires` matches exactly. */
+export function createTestClock(start = new Date("2026-03-01T10:00:00.000Z")) {
+  let now = start.getTime();
+  return {
+    now: () => new Date(now),
+    advance(ms: number) {
+      now += ms;
+    },
+  };
+}
+
+export interface TestContext {
+  db: Database;
+  app: Express;
+  clock: ReturnType<typeof createTestClock>;
+}
+
+export function createTestContext({ secure = false } = {}): TestContext {
+  const db = createTestDb();
+  const clock = createTestClock();
+  const app = createApp({
+    db,
+    clock: clock.now,
+    cookieSecure: secure,
+    hashParams: LIGHT_HASH_PARAMS,
+  });
+  return { db, app, clock };
+}
+
+export const PASSWORD = "correct horse battery staple";
+
+let emailCounter = 0;
+
+/** Creates an Employee through the create function. */
+export async function seedEmployee(
+  ctx: TestContext,
+  overrides: Partial<{ email: string; name: string; password: string; role: Role }> = {},
+): Promise<Employee> {
+  emailCounter += 1;
+  const result = await createEmployee(
+    ctx.db,
+    {
+      email: `employee${emailCounter}@shop.test`,
+      name: "Test Employee",
+      password: PASSWORD,
+      role: "worker",
+      ...overrides,
+    },
+    { clock: ctx.clock.now, hashParams: LIGHT_HASH_PARAMS },
+  );
+  if (!result.ok) throw new Error(`seedEmployee failed: ${JSON.stringify(result)}`);
+  return result.employee;
+}
+
+/**
+ * Creates an Employee with `role`, signs in through `POST /auth/login`
+ * and returns the `Cookie` header value for later requests.
+ */
+export async function loginAs(
+  ctx: TestContext,
+  role: Role,
+): Promise<{ employee: Employee; cookie: string }> {
+  const employee = await seedEmployee(ctx, { role });
+  const response = await request(ctx.app)
+    .post("/auth/login")
+    .send({ email: employee.email, password: PASSWORD });
+  if (response.status !== 204) {
+    throw new Error(`loginAs failed: ${response.status} ${JSON.stringify(response.body)}`);
+  }
+  return { employee, cookie: cookieHeader(response) };
+}
+
+export interface ParsedCookie {
+  name: string;
+  value: string;
+  /** Attribute names lower-cased; flag attributes have the value `true`. */
+  attributes: Record<string, string | true>;
+}
+
+/** Parses every `Set-Cookie` header of a response. */
+export function parseSetCookie(response: { headers: Record<string, unknown> }): ParsedCookie[] {
+  const raw = response.headers["set-cookie"];
+  const headers = raw === undefined ? [] : Array.isArray(raw) ? raw : [raw];
+  return headers.map((header: string) => {
+    const [pair, ...rest] = header.split(";").map((part) => part.trim());
+    const eq = pair.indexOf("=");
+    const attributes: Record<string, string | true> = {};
+    for (const attribute of rest) {
+      const i = attribute.indexOf("=");
+      if (i === -1) attributes[attribute.toLowerCase()] = true;
+      else attributes[attribute.slice(0, i).toLowerCase()] = attribute.slice(i + 1);
+    }
+    return { name: pair.slice(0, eq), value: pair.slice(eq + 1), attributes };
+  });
+}
+
+/** The `Cookie` request header that sends back the cookie a response set. */
+export function cookieHeader(response: { headers: Record<string, unknown> }): string {
+  const [cookie] = parseSetCookie(response);
+  if (!cookie) throw new Error("The response set no cookie");
+  return `${cookie.name}=${cookie.value}`;
+}

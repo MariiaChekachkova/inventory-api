@@ -132,3 +132,7 @@ Terminal 1:
     Expected: the same output as in step 1; the working database is unchanged.
 
 Session expiry after seven days and the Role being read on every request are not checked by hand; the automated tests cover them.
+
+## Implementation notes
+
+- One production hash (`N=2^17, r=8, p=1`) took about 235 ms (six runs: 232–245 ms) on an Apple M5 Pro with Node.js 24.21.0, measured on 2026-12-27.

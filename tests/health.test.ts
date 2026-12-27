@@ -16,7 +16,7 @@ describe("GET /health", () => {
   });
 
   it("responds 200 with status ok when the database is reachable", async () => {
-    const response = await request(createApp({ db })).get("/health");
+    const response = await request(createApp({ db, clock: () => new Date(), cookieSecure: false })).get("/health");
 
     expect(response.status).toBe(200);
     expect(response.body).toEqual({ status: "ok" });
@@ -25,7 +25,7 @@ describe("GET /health", () => {
   it("responds 503 with status error when the database is unreachable", async () => {
     db.$client.close();
 
-    const response = await request(createApp({ db })).get("/health");
+    const response = await request(createApp({ db, clock: () => new Date(), cookieSecure: false })).get("/health");
 
     expect(response.status).toBe(503);
     expect(response.body).toEqual({ status: "error" });
