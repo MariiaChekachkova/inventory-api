@@ -1,6 +1,6 @@
 # 04: Record Write-offs with concurrency protection
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Spec:** `.scratch/warehouse/spec.md`
 
