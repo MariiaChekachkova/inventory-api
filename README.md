@@ -1,6 +1,6 @@
 # inventory-api
 
-Inventory API for a small shop. It has Employee sign-in with database Sessions, creation of Employees by an Admin, Products with their current Stock Levels (an Admin creates them; every Employee can read them), Receipts recorded by Admins and Workers, the history of each Product's Stock Movements in pages, newest first, and a health check. Every endpoint except `GET /health` and `POST /auth/login` requires a signed-in Employee.
+Inventory API for a small shop. It has Employee sign-in with database Sessions, creation of Employees by an Admin, Products with their current Stock Levels (an Admin creates them; every Employee can read them), Receipts and Write-offs recorded by Admins and Workers, the history of each Product's Stock Movements in pages, newest first, and a health check. Every endpoint except `GET /health` and `POST /auth/login` requires a signed-in Employee.
 
 ## Requirements
 
@@ -110,6 +110,7 @@ Error bodies:
 - `409 {"error":"email_taken"}`: another Employee already has this email, in any letter case.
 - `409 {"error":"sku_taken"}`: another Product already has this SKU, in any letter case.
 - `409 {"error":"stock_limit_exceeded","stockLevel":999999999.5}`: the Receipt would make the Stock Level greater than 1,000,000,000; `stockLevel` is the current Stock Level.
+- `409 {"error":"insufficient_stock","stockLevel":3.5}`: the Write-off is greater than the current Stock Level, which is given.
 - `413 {"error":"payload_too_large"}`: the JSON body is larger than the parser's limit (100 KB, the Express default).
 - `415 {"error":"unsupported_media_type"}`: the JSON body declares a charset that is not a UTF charset (for example `latin1`), or a `Content-Encoding` the server cannot decode.
 - `500 {"error":"internal_error"}`: an unexpected server error, for example a database failure. The response has no error message and no stack trace; the full error is written to the server log (standard error).
@@ -234,13 +235,15 @@ A Stock Movement is a Receipt or a Write-off of one Product. It is never changed
 {"id":7,"productId":1,"type":"receipt","quantity":2.5,"stockLevelAfter":12.5,"note":null,"recordedAt":"2026-03-01T10:00:00.000Z","recordedBy":{"id":2,"name":"Will Worker"}}
 ```
 
-- `type` is `receipt`.
+- `type` is `receipt` or `write_off`.
 - `quantity` and `stockLevelAfter` (the Stock Level right after this Stock Movement) are JSON numbers in the Product's Unit.
 - `recordedBy` is the Employee of the Session that recorded it, with the Employee's current name. `recordedAt` is the server's time of recording, ISO 8601 in UTC. A request body cannot set either of them.
 
 **Quantity rules.** A quantity is a JSON number (a string such as `"5"` is refused), greater than 0 and at most 1,000,000. In `pcs` and `pack` it is a whole number; in `kg`, `g`, `l`, `ml` and `m` it has at most three decimal places. A quantity with more decimal places is refused, never rounded. Quantities are stored as integer thousandths, so sums are exact: `0.1` + `0.2` gives a Stock Level of `0.3` ([ADR 0004](docs/adr/0004-quantities-stored-as-integer-thousandths.md)).
 
 **Stock Level limit.** The Stock Level is never greater than 1,000,000,000. A Receipt that brings it to exactly 1,000,000,000 is accepted.
+
+**Stock Level never negative.** A Write-off for more than the current Stock Level is refused. A Write-off equal to it is accepted and leaves 0.
 
 #### `POST /products/:id/receipts`
 
@@ -264,6 +267,27 @@ On success: `201` with the Stock Movement representation.
 curl -i -b jar.txt -X POST http://localhost:3000/products/1/receipts \
   -H 'Content-Type: application/json' \
   -d '{"quantity":2.5,"note":"from supplier"}'
+```
+
+#### `POST /products/:id/write-offs`
+
+Requires a Session; Admin and Worker. Records a Write-off. Body: `{"quantity": 1.5, "note": "..."}`, with the same quantity and note rules as a Receipt.
+
+The checks run in this order, and the first failure answers:
+
+1. Session: `401 {"error":"unauthorized"}`.
+2. Product exists: `404 {"error":"not_found"}`, whatever the body.
+3. Body: `400 validation_error`, as for a Receipt.
+4. Stock Level: `409 {"error":"insufficient_stock","stockLevel":...}` when the quantity is greater than the current Stock Level, which is given in the Product's Unit.
+
+A refused Write-off changes nothing. As for a Receipt, reading the Product, checking the quantity, reading the current Stock Level, checking it and inserting the Stock Movement run in one SQLite transaction started with `BEGIN IMMEDIATE` (ADR 0005). So Write-offs recorded at the same moment, also through other connections to the same database file, never take the Stock Level below zero together.
+
+On success: `201` with the Stock Movement representation, `type` `write_off`.
+
+```sh
+curl -i -b jar.txt -X POST http://localhost:3000/products/1/write-offs \
+  -H 'Content-Type: application/json' \
+  -d '{"quantity":1.5,"note":"damaged"}'
 ```
 
 #### `GET /products/:id/movements`
@@ -329,7 +353,7 @@ src/
   stock/
     quantity.ts     exact conversion of API quantities to integer thousandths and back; Unit
                     decimal places and the quantity and Stock Level limits (ADR 0004)
-    stock.ts        records Receipts in a BEGIN IMMEDIATE transaction (ADR 0005); body
+    stock.ts        records Receipts and Write-offs in a BEGIN IMMEDIATE transaction (ADR 0005); body
                     validation; reads one page of a Product's history and validates its
                     query parameters; the Stock Movement representation
   sessions/
@@ -346,7 +370,8 @@ src/
     auth.ts         POST /auth/login, POST /auth/logout, GET /auth/me
     employees.ts    POST /employees
     products.ts     POST /products, GET /products, GET /products/:id,
-                    POST /products/:id/receipts, GET /products/:id/movements
+                    POST /products/:id/receipts, POST /products/:id/write-offs,
+                    GET /products/:id/movements
 drizzle/            generated SQL migrations, committed to git; meta/_journal.json
                     is the drizzle-kit index the migrator reads
 tests/              Vitest + Supertest tests
@@ -373,6 +398,9 @@ Tests live in `tests/` and call the app over HTTP with Supertest. Test databases
 
 - Most tests open a fresh in-memory SQLite database (`:memory:`) per test and apply the same migrations as production.
 - `admin-cli.sequential.test.ts` runs the `admin:create` script as a separate process. Each of its tests creates a temporary SQLite file in the system temp folder and removes it afterwards.
+- The two-connection concurrency test in `write-offs-api.test.ts` builds two apps, each with its own connection, on one temporary SQLite file in the system temp folder, and removes it afterwards.
+
+The concurrency tests do not prove protection against a real race between separate processes. better-sqlite3 is synchronous, so in one process two transactions never interleave, and the requests of the two-connection test do not overlap in time. That protection rests on `BEGIN IMMEDIATE` (ADR 0005).
 
 No test touches the working database (`DATABASE_URL`).
 

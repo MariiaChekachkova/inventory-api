@@ -42,13 +42,27 @@ export interface StockMovementRepresentation {
   recordedBy: { id: number; name: string };
 }
 
-export type RecordReceiptResult =
-  | { ok: true; stockMovement: StockMovement }
+type StockMovementRecorded = { ok: true; stockMovement: StockMovement };
+
+type NotFoundOrInvalid =
   /** The Product does not exist (checked again inside the transaction). */
   | { ok: false; error: "not_found" }
-  | { ok: false; error: "validation_error"; details: ValidationDetail[] }
-  /** `stockLevel` is the current Stock Level in the Product's Unit. */
-  | { ok: false; error: "stock_limit_exceeded"; stockLevel: number };
+  | { ok: false; error: "validation_error"; details: ValidationDetail[] };
+
+/** `stockLevel` is the current Stock Level in the Product's Unit. */
+type StockLimitExceeded = { ok: false; error: "stock_limit_exceeded"; stockLevel: number };
+/** `stockLevel` is the current Stock Level in the Product's Unit. */
+type InsufficientStock = { ok: false; error: "insufficient_stock"; stockLevel: number };
+
+export type RecordReceiptResult = StockMovementRecorded | NotFoundOrInvalid | StockLimitExceeded;
+export type RecordWriteOffResult = StockMovementRecorded | NotFoundOrInvalid | InsufficientStock;
+
+interface RecordStockMovementParams {
+  productId: number;
+  employee: Pick<Employee, "id" | "name">;
+  input: unknown;
+  clock: () => Date;
+}
 
 function quantitySchema(unit: Unit) {
   return z
@@ -98,30 +112,56 @@ export function currentStockLevelThousandthsSql(): SQL<number> {
 
 /**
  * Records a Receipt of the body's quantity for the Product `productId`, by `employee`, at
- * `clock()`.
+ * `clock()`. Refused with `stock_limit_exceeded` when the Stock Level after would be greater than
+ * 1,000,000,000. See `recordStockMovement` for the transaction.
+ */
+export function recordReceipt(db: Database, params: RecordStockMovementParams): RecordReceiptResult {
+  return recordStockMovement<StockLimitExceeded>(db, "receipt", params, (stockLevel, quantity) => {
+    const stockLevelAfter = stockLevel + quantity;
+    if (stockLevelAfter > MAX_STOCK_LEVEL_THOUSANDTHS) {
+      return { ok: false, error: "stock_limit_exceeded", stockLevel: fromThousandths(stockLevel) };
+    }
+    return { ok: true, stockLevelAfter };
+  });
+}
+
+/**
+ * Records a Write-off of the body's quantity for the Product `productId`, by `employee`, at
+ * `clock()`. Refused with `insufficient_stock` when the quantity is greater than the current
+ * Stock Level; a Write-off equal to it leaves 0. See `recordStockMovement` for the transaction.
+ */
+export function recordWriteOff(db: Database, params: RecordStockMovementParams): RecordWriteOffResult {
+  return recordStockMovement<InsufficientStock>(db, "write_off", params, (stockLevel, quantity) => {
+    // Integer thousandths (ADR 0004): the comparison and the subtraction are exact.
+    if (quantity > stockLevel) {
+      return { ok: false, error: "insufficient_stock", stockLevel: fromThousandths(stockLevel) };
+    }
+    return { ok: true, stockLevelAfter: stockLevel - quantity };
+  });
+}
+
+/**
+ * Records a Stock Movement of `type`. `applyQuantity` gets the current Stock Level and the
+ * quantity, in thousandths, and gives the Stock Level after or the refusal. It must be synchronous.
  *
  * One transaction started with `BEGIN IMMEDIATE`, which takes the write lock before the first
  * read (ADR 0005): read the Product and its current Unit, validate the body against that Unit,
- * read the current Stock Level, check the limit, insert. So a Unit change cannot slip in between
- * the quantity check and the insert. The transaction function is synchronous (zod `safeParse`
- * included): better-sqlite3 refuses one that returns a promise. A refused Receipt writes nothing.
+ * read the current Stock Level, check the limit of `type`, insert. So no other connection can
+ * record a Stock Movement or change the Unit between the check and the insert. The transaction
+ * function is synchronous (zod `safeParse` included): better-sqlite3 refuses one that returns a
+ * promise. A refused Stock Movement writes nothing.
  */
-export function recordReceipt(
+function recordStockMovement<Refusal extends { ok: false }>(
   db: Database,
-  {
-    productId,
-    employee,
-    input,
-    clock,
-  }: {
-    productId: number;
-    employee: Pick<Employee, "id" | "name">;
-    input: unknown;
-    clock: () => Date;
-  },
-): RecordReceiptResult {
+  type: StockMovementType,
+  { productId, employee, input, clock }: RecordStockMovementParams,
+  applyQuantity: (
+    stockLevel: number,
+    quantity: number,
+  ) => { ok: true; stockLevelAfter: number } | Refusal,
+): StockMovementRecorded | NotFoundOrInvalid | Refusal {
   return db.transaction(
-    (tx): RecordReceiptResult => {
+    (tx): StockMovementRecorded | NotFoundOrInvalid | Refusal => {
       const product = tx
         .select({ unit: products.unit })
         .from(products)
@@ -142,19 +182,16 @@ export function recordReceipt(
         .orderBy(desc(stockMovements.id))
         .limit(1)
         .get();
-      const stockLevel = latest?.stockLevelAfter ?? 0;
-      const stockLevelAfter = stockLevel + quantity;
-      if (stockLevelAfter > MAX_STOCK_LEVEL_THOUSANDTHS) {
-        return { ok: false, error: "stock_limit_exceeded", stockLevel: fromThousandths(stockLevel) };
-      }
+      const after = applyQuantity(latest?.stockLevelAfter ?? 0, quantity);
+      if (!after.ok) return after;
 
       const row = tx
         .insert(stockMovements)
         .values({
           productId,
-          type: "receipt",
+          type,
           quantity,
-          stockLevelAfter,
+          stockLevelAfter: after.stockLevelAfter,
           note,
           recordedBy: employee.id,
           recordedAt: clock(),

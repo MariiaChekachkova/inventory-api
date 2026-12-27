@@ -1,5 +1,8 @@
 import { once } from "node:events";
+import { mkdtempSync, rmSync } from "node:fs";
 import { Agent } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Express } from "express";
 import request from "supertest";
 import { expect } from "vitest";
@@ -45,6 +48,43 @@ export function createTestContext({ secure = false } = {}): TestContext {
     hashParams: LIGHT_HASH_PARAMS,
   });
   return { db, app, clock };
+}
+
+/**
+ * Runs `fn` with two apps built with `createApp` on one temporary SQLite file with the real
+ * migrations applied. Each app has its own connection; both share one test clock. A Session
+ * created through one app is valid in the other, since both read the same file. Closes both
+ * connections and removes the file's folder afterwards, even when `fn` throws. Returns the path
+ * of the file, so a test can check that it is gone.
+ */
+export async function withTwoApps(
+  fn: (apps: { a: TestContext; b: TestContext }) => Promise<void>,
+): Promise<string> {
+  const dir = mkdtempSync(join(tmpdir(), "inventory-api-two-apps-"));
+  const file = join(dir, "test.sqlite");
+  const clock = createTestClock();
+  const connections: Database[] = [];
+  try {
+    const build = (): TestContext => {
+      const db = createDb(file);
+      connections.push(db);
+      const app = createApp({
+        db,
+        clock: clock.now,
+        cookieSecure: false,
+        hashParams: LIGHT_HASH_PARAMS,
+      });
+      return { db, app, clock };
+    };
+    const a = build();
+    runMigrations(a.db);
+    const b = build();
+    await fn({ a, b });
+  } finally {
+    for (const db of connections) db.$client.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+  return file;
 }
 
 export const PASSWORD = "correct horse battery staple";
@@ -117,6 +157,18 @@ export function postReceipt(
   body: unknown,
 ) {
   const req = request(ctx.app).post(`/products/${productId}/receipts`);
+  if (cookie !== undefined) req.set("Cookie", cookie);
+  return req.send(body as object);
+}
+
+/** Sends `POST /products/:id/write-offs` with `body`, as the Employee of `cookie` (if any). */
+export function postWriteOff(
+  ctx: Pick<TestContext, "app">,
+  cookie: string | undefined,
+  productId: number | string,
+  body: unknown,
+) {
+  const req = request(ctx.app).post(`/products/${productId}/write-offs`);
   if (cookie !== undefined) req.set("Cookie", cookie);
   return req.send(body as object);
 }

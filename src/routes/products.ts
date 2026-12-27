@@ -1,4 +1,4 @@
-import express, { Router } from "express";
+import express, { Router, type RequestHandler } from "express";
 import { currentEmployee } from "../auth/middleware.js";
 import { requireRole } from "../auth/require-role.js";
 import type { Database } from "../db/client.js";
@@ -12,6 +12,7 @@ import {
   parseStockMovementPageQuery,
   readStockMovementPage,
   recordReceipt,
+  recordWriteOff,
   toStockMovementRepresentation,
 } from "../stock/stock.js";
 import { validationErrorBody } from "../validation.js";
@@ -68,9 +69,9 @@ export function productsRouter({ db, clock }: ProductsRouterDeps): Router {
   });
 
   // The Product is looked up before the JSON parser runs, so a missing Product answers `404`
-  // even with a malformed body. `recordReceipt` reads the Product again, with its current Unit,
-  // inside its transaction.
-  router.post("/products/:id/receipts", (req, res, next) => {
+  // even with a malformed body. `recordReceipt` and `recordWriteOff` read the Product again, with
+  // its current Unit, inside their transaction.
+  const productExists: RequestHandler<{ id: string }> = (req, res, next) => {
     const id = parseProductId(req.params.id);
     const product = id === undefined ? undefined : findProduct(db, id);
     if (!product) {
@@ -79,7 +80,9 @@ export function productsRouter({ db, clock }: ProductsRouterDeps): Router {
     }
     res.locals.productId = product.id;
     next();
-  }, express.json(), (req, res) => {
+  };
+
+  router.post("/products/:id/receipts", productExists, express.json(), (req, res) => {
     const result = recordReceipt(db, {
       productId: res.locals.productId as number,
       employee: currentEmployee(req),
@@ -91,6 +94,26 @@ export function productsRouter({ db, clock }: ProductsRouterDeps): Router {
         res.status(404).json({ error: "not_found" });
       } else if (result.error === "stock_limit_exceeded") {
         res.status(409).json({ error: "stock_limit_exceeded", stockLevel: result.stockLevel });
+      } else {
+        res.status(400).json(validationErrorBody(result.details));
+      }
+      return;
+    }
+    res.status(201).json(toStockMovementRepresentation(result.stockMovement));
+  });
+
+  router.post("/products/:id/write-offs", productExists, express.json(), (req, res) => {
+    const result = recordWriteOff(db, {
+      productId: res.locals.productId as number,
+      employee: currentEmployee(req),
+      input: req.body,
+      clock,
+    });
+    if (!result.ok) {
+      if (result.error === "not_found") {
+        res.status(404).json({ error: "not_found" });
+      } else if (result.error === "insufficient_stock") {
+        res.status(409).json({ error: "insufficient_stock", stockLevel: result.stockLevel });
       } else {
         res.status(400).json(validationErrorBody(result.details));
       }
