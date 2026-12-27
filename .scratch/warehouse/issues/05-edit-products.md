@@ -1,6 +1,6 @@
 # 05: Edit Products
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Spec:** `.scratch/warehouse/spec.md`
 
