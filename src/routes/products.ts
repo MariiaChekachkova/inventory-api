@@ -7,6 +7,7 @@ import {
   findProduct,
   listProducts,
   toRepresentation,
+  updateProduct,
 } from "../products/products.js";
 import {
   parseStockMovementPageQuery,
@@ -69,8 +70,8 @@ export function productsRouter({ db, clock }: ProductsRouterDeps): Router {
   });
 
   // The Product is looked up before the JSON parser runs, so a missing Product answers `404`
-  // even with a malformed body. `recordReceipt` and `recordWriteOff` read the Product again, with
-  // its current Unit, inside their transaction.
+  // even with a malformed body. `updateProduct`, `recordReceipt` and `recordWriteOff` read the
+  // Product again inside their transaction.
   const productExists: RequestHandler<{ id: string }> = (req, res, next) => {
     const id = parseProductId(req.params.id);
     const product = id === undefined ? undefined : findProduct(db, id);
@@ -81,6 +82,21 @@ export function productsRouter({ db, clock }: ProductsRouterDeps): Router {
     res.locals.productId = product.id;
     next();
   };
+
+  router.patch("/products/:id", requireRole("admin"), productExists, express.json(), (req, res) => {
+    const result = updateProduct(db, res.locals.productId as number, req.body);
+    if (!result.ok) {
+      if (result.error === "not_found") {
+        res.status(404).json({ error: "not_found" });
+      } else if (result.error === "sku_taken" || result.error === "unit_locked") {
+        res.status(409).json({ error: result.error });
+      } else {
+        res.status(400).json(validationErrorBody(result.details));
+      }
+      return;
+    }
+    res.json(toRepresentation(result.product));
+  });
 
   router.post("/products/:id/receipts", productExists, express.json(), (req, res) => {
     const result = recordReceipt(db, {

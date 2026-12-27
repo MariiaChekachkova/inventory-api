@@ -1,6 +1,6 @@
 # inventory-api
 
-Inventory API for a small shop. It has Employee sign-in with database Sessions, creation of Employees by an Admin, Products with their current Stock Levels (an Admin creates them; every Employee can read them), Receipts and Write-offs recorded by Admins and Workers, the history of each Product's Stock Movements in pages, newest first, and a health check. Every endpoint except `GET /health` and `POST /auth/login` requires a signed-in Employee.
+Inventory API for a small shop. It has Employee sign-in with database Sessions, creation of Employees by an Admin, Products with their current Stock Levels (an Admin creates and edits them; every Employee can read them), Receipts and Write-offs recorded by Admins and Workers, the history of each Product's Stock Movements in pages, newest first, and a health check. Every endpoint except `GET /health` and `POST /auth/login` requires a signed-in Employee.
 
 ## Requirements
 
@@ -109,6 +109,7 @@ Error bodies:
 - `404 {"error":"not_found"}`: the Product does not exist.
 - `409 {"error":"email_taken"}`: another Employee already has this email, in any letter case.
 - `409 {"error":"sku_taken"}`: another Product already has this SKU, in any letter case.
+- `409 {"error":"unit_locked"}`: the Unit change is refused because the Product has Stock Movements.
 - `409 {"error":"stock_limit_exceeded","stockLevel":999999999.5}`: the Receipt would make the Stock Level greater than 1,000,000,000; `stockLevel` is the current Stock Level.
 - `409 {"error":"insufficient_stock","stockLevel":3.5}`: the Write-off is greater than the current Stock Level, which is given.
 - `413 {"error":"payload_too_large"}`: the JSON body is larger than the parser's limit (100 KB, the Express default).
@@ -209,6 +210,32 @@ On success: `201` with the Product representation, with `stockLevel` 0.
 curl -i -b jar.txt -X POST http://localhost:3000/products \
   -H 'Content-Type: application/json' \
   -d '{"name":"Sugar","sku":"SUG-1","unit":"kg"}'
+```
+
+#### `PATCH /products/:id`
+
+Requires a Session and the Admin Role. Body: any of `name`, `sku`, `unit`, at least one, no other fields, with the same rules as `POST /products`. Fields that are not in the body stay as they are. An edit applies all its fields or none.
+
+- SKU: the Product's own SKU in another letter case is not a conflict; it changes how the SKU is written (`Sug-1` to `SUG-1`). The SKU stays taken in every letter case.
+- Unit: it can change only while the Product has no Stock Movements, so the quantities in its history never change meaning. A Unit equal to the current Unit is not a change, so a form that sends all fields also works for a Product with Stock Movements.
+- A rename or a SKU change does not change the Product's history or its Stock Level.
+
+The checks run in this order, and the first failure answers:
+
+1. Session: `401 {"error":"unauthorized"}`.
+2. Role: `403 {"error":"forbidden"}` for a Worker, whatever the body and the Product id.
+3. Product: `404 {"error":"not_found"}`, whatever the body.
+4. Body: `400 validation_error`, with each failing field in `details` (`"Unknown field"` for unknown ones). An empty object answers `400` with `field` `body`; so does a malformed JSON body.
+5. Conflicts: `409 {"error":"sku_taken"}` when another Product has the SKU, in any letter case; then `409 {"error":"unit_locked"}` when the Unit changes and the Product has Stock Movements. If both apply, `sku_taken` answers.
+
+On any error nothing changes. The checks of the Product, the SKU and the Stock Movements and the update run in one `BEGIN IMMEDIATE` transaction ([ADR 0005](docs/adr/0005-stock-level-from-latest-stock-movement.md)), so a Stock Movement recorded at the same moment cannot slip in between the check and the Unit change.
+
+On success: `200` with the Product representation.
+
+```sh
+curl -i -b jar.txt -X PATCH http://localhost:3000/products/1 \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Brown sugar","sku":"SUG-2"}'
 ```
 
 #### `GET /products`
@@ -348,8 +375,9 @@ src/
   employees/
     employees.ts    createEmployee (the single create function) and lookup by email
   products/
-    products.ts     create, find and list Products with their Stock Level; validation and the
-                    Product representation
+    products.ts     create, update, find and list Products with their Stock Level; validation
+                    and the Product representation; Unit changes in a BEGIN IMMEDIATE
+                    transaction (ADR 0005)
   stock/
     quantity.ts     exact conversion of API quantities to integer thousandths and back; Unit
                     decimal places and the quantity and Stock Level limits (ADR 0004)
@@ -369,7 +397,7 @@ src/
     health.ts       GET /health
     auth.ts         POST /auth/login, POST /auth/logout, GET /auth/me
     employees.ts    POST /employees
-    products.ts     POST /products, GET /products, GET /products/:id,
+    products.ts     POST /products, GET /products, GET /products/:id, PATCH /products/:id,
                     POST /products/:id/receipts, POST /products/:id/write-offs,
                     GET /products/:id/movements
 drizzle/            generated SQL migrations, committed to git; meta/_journal.json
@@ -398,7 +426,7 @@ Tests live in `tests/` and call the app over HTTP with Supertest. Test databases
 
 - Most tests open a fresh in-memory SQLite database (`:memory:`) per test and apply the same migrations as production.
 - `admin-cli.sequential.test.ts` runs the `admin:create` script as a separate process. Each of its tests creates a temporary SQLite file in the system temp folder and removes it afterwards.
-- The two-connection concurrency test in `write-offs-api.test.ts` builds two apps, each with its own connection, on one temporary SQLite file in the system temp folder, and removes it afterwards.
+- The two-connection tests in `write-offs-api.test.ts` and `edit-products-api.test.ts` build two apps, each with its own connection, on one temporary SQLite file in the system temp folder, and remove it afterwards.
 
 The concurrency tests do not prove protection against a real race between separate processes. better-sqlite3 is synchronous, so in one process two transactions never interleave, and the requests of the two-connection test do not overlap in time. That protection rests on `BEGIN IMMEDIATE` (ADR 0005).
 
