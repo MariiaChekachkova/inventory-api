@@ -1,11 +1,16 @@
 // npm run admin:create -- --email <email> --name <name>
-// Creates an Employee with the Admin Role. The password comes from the first line of
-// standard input; never from arguments or the environment, and it is never printed.
+// Creates an Employee with the Admin Role. In a terminal the password is typed twice with
+// no echo; otherwise it is the first line of standard input. It never comes from arguments
+// or the environment, and it is never printed.
+import { existsSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { loadConfig } from "../config.js";
-import { createDb } from "../db/client.js";
+import { createDb, hasPendingMigrations } from "../db/client.js";
 import { createEmployee } from "../employees/employees.js";
 import { readPassword } from "./read-password.js";
+
+const MIGRATIONS_MISSING =
+  "The database migrations have not been applied. Run `npm run db:migrate` first.";
 
 async function main(): Promise<number> {
   const { values } = parseArgs({
@@ -21,10 +26,25 @@ async function main(): Promise<number> {
     }
   }
 
-  const password = await readPassword({ input: process.stdin, output: process.stdout });
+  const { databaseUrl } = loadConfig();
+  // Checked before opening, so a mistyped DATABASE_URL does not leave an empty database file.
+  if (!existsSync(databaseUrl)) {
+    console.error(`${MIGRATIONS_MISSING} (no database at ${databaseUrl})`);
+    return 1;
+  }
 
-  const db = createDb(loadConfig().databaseUrl);
+  const db = createDb(databaseUrl);
   try {
+    if (hasPendingMigrations(db)) {
+      console.error(MIGRATIONS_MISSING);
+      return 1;
+    }
+
+    const password = await readPassword({
+      input: process.stdin,
+      // Prompts go to standard error, so standard output carries only the result.
+      output: process.stderr,
+    });
     const result = await createEmployee(db, {
       email: values.email,
       name: values.name,
@@ -33,7 +53,7 @@ async function main(): Promise<number> {
     });
     if (!result.ok) {
       if (result.error === "email_taken") {
-        console.error("An Employee with this email already exists.");
+        console.error("The email is already taken by another Employee.");
       } else {
         for (const { field, message } of result.details) console.error(`Invalid ${field}: ${message}`);
       }

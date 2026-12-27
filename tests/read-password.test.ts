@@ -29,9 +29,4 @@ describe("readPassword in standard-input mode", () => {
   it("rejects empty input", async () => {
     await expect(readPassword(streams(""))).rejects.toThrow(/standard input/);
   });
-
-  it("refuses a terminal and tells the operator to pipe the password", async () => {
-    const input = Object.assign(new PassThrough(), { isTTY: true });
-    await expect(readPassword({ input, output: new PassThrough() })).rejects.toThrow(/pipe/i);
-  });
 });

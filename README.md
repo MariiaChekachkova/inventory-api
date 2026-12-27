@@ -15,11 +15,11 @@ A clean install with `npm ci` and the test suite were verified on Node.js 24.21.
 npm install
 cp .env.example .env   # optional: the defaults work without it
 npm run db:migrate
-printf '%s\n' "$PW" | npm run admin:create -- --email admin@shop.test --name "Anna Admin"
+npm run admin:create -- --email admin@shop.test --name "Anna Admin"   # asks for the password twice
 npm run dev
 ```
 
-Set `PW` first without echo, for example with `read -rs PW`. See [Creating an Admin](#creating-an-admin).
+See [Creating an Admin](#creating-an-admin).
 
 Then check that the server is up:
 
@@ -55,18 +55,42 @@ Settings come from environment variables. `dev`, `start`, `db:migrate` and `admi
 
 ## Creating an Admin
 
-There is no public registration. The operator creates an Admin from the command line, at any time:
+There is no public registration. The operator creates an Admin from the command line, at any time, also when Admins exist (for example, to recover access):
+
+```sh
+npm run admin:create -- --email admin@shop.test --name "Anna Admin"
+```
+
+Run `npm run db:migrate` first. The script uses `DATABASE_URL`, like `db:migrate`.
+
+**Terminal mode.** When standard input is a terminal, the script asks for the password, then asks again to confirm. Nothing is echoed while you type. Backspace deletes the last character; Ctrl+C cancels. If the two entries differ, no Admin is created. The prompts go to standard error, so standard output carries only the result line.
+
+**Piped mode.** When standard input is not a terminal, the password is the first line of standard input, without its line ending. Use this in provisioning scripts:
 
 ```sh
 read -rs PW   # type the password; it is not echoed and not stored in shell history
 printf '%s\n' "$PW" | npm run admin:create -- --email admin@shop.test --name "Anna Admin"
+unset PW
 ```
 
-- The password is read from the first line of standard input. It is never taken from arguments or environment variables and never printed.
-- If standard input is a terminal, the script exits with `1` and asks you to pipe the password. Hidden terminal input is not implemented yet.
-- The same rules as the API apply: email (trimmed, lower-cased, at most 254 characters), name (1 to 100 characters), password (15 to 128 characters after NFKC normalization), unique email.
-- On success it prints the new Admin's id and email and exits with `0`. On any failure it prints the error and exits with `1`.
-- It uses `DATABASE_URL`, like `db:migrate`. Run `npm run db:migrate` first.
+**Rules.**
+
+- The password is never taken from arguments or environment variables and never printed.
+- The same rules as `POST /employees` apply: email (trimmed, lower-cased, at most 254 characters), name (1 to 100 characters), password (15 to 128 characters after NFKC normalization), unique email in any letter case.
+- The new Employee always has the Admin Role. The password is hashed with the production scrypt parameters (see ADR 0003).
+
+**Output and exit codes.**
+
+| Exit code | When | Output |
+| --------- | ---- | ------ |
+| `0` | The Admin was created. | `Created Admin id=<id> email=<email>` on standard output. |
+| `1` | `--email` or `--name` is missing, or an unknown argument is given. | The missing argument and the usage line, on standard error. |
+| `1` | The migrations have not been applied, or the database file does not exist. | A message to run `npm run db:migrate`. |
+| `1` | Invalid data. | `Invalid <field>: <reason>` for each invalid field. |
+| `1` | The email is taken. | `The email is already taken by another Employee.` |
+| `1` | The two passwords differ (terminal mode), input is cancelled, or there is no password on standard input. | The reason. |
+
+No Employee is created when the exit code is `1`.
 
 ## API
 
@@ -139,9 +163,9 @@ src/
     sessions.ts     create, resolve and delete Sessions; delete expired Sessions
   cli/
     admin-create.ts entry point for npm run admin:create
-    read-password.ts reads the password from standard input
+    read-password.ts reads the password: hidden terminal input or standard input
   db/
-    client.ts       createDb(url) and runMigrations(db)
+    client.ts       createDb(url), runMigrations(db) and hasPendingMigrations(db)
     schema.ts       Drizzle table definitions: employees, sessions
     migrate.ts      entry point for npm run db:migrate
   routes/
@@ -171,7 +195,7 @@ The storage and migration approach is recorded in [ADR 0001](docs/adr/0001-sqlit
 
 Tests live in `tests/` and call the app over HTTP with Supertest. Each test opens a fresh in-memory SQLite database (`:memory:`) and applies the same migrations as production, so no file database is touched. Tests use light scrypt parameters.
 
-Files named `*.sequential.test.ts` hash with the production scrypt parameters (about 128 MB of memory each). They run in a separate Vitest project, one file at a time (see `vitest.config.ts`).
+Files named `*.sequential.test.ts` hash with the production scrypt parameters (about 128 MB of memory each). They run in a separate Vitest project, one file at a time (see `vitest.config.ts`). `admin-cli.sequential.test.ts` runs the `admin:create` script as a separate process against a temporary SQLite file per test, which it removes afterwards. Hidden terminal input is checked by hand.
 
 ```sh
 npm test
