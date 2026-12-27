@@ -30,6 +30,7 @@ export function createApp({ db, clock, cookieSecure, hashParams }: AppDeps): Exp
   app.use(employeesRouter({ db, clock, hashParams }));
 
   app.use(bodyParserErrorHandler);
+  app.use(unexpectedErrorHandler);
   return app;
 }
 
@@ -56,4 +57,23 @@ const bodyParserErrorHandler: ErrorRequestHandler = (error, _req, res, next) => 
     return;
   }
   next(error);
+};
+
+/**
+ * The last error handler. An unexpected error (a thrown exception or a rejected promise, for
+ * example a database failure) answers `500 {"error":"internal_error"}`: no message, no stack
+ * trace. The full error goes only to the server log.
+ * Errors that carry a 4xx status (other request-reading errors of the JSON parser) keep
+ * Express's default handling, as before.
+ */
+const unexpectedErrorHandler: ErrorRequestHandler = (error, _req, res, next) => {
+  const { status, statusCode } = error as { status?: unknown; statusCode?: unknown };
+  const httpStatus = status ?? statusCode;
+  // Express's default handler closes the connection when a response is already under way.
+  if (res.headersSent || (typeof httpStatus === "number" && httpStatus >= 400 && httpStatus < 500)) {
+    next(error);
+    return;
+  }
+  console.error(error);
+  res.status(500).json({ error: "internal_error" });
 };

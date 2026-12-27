@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import request from "supertest";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { employees, sessions } from "../src/db/schema.js";
 import {
   cookieHeader,
@@ -28,6 +28,7 @@ describe("authentication", () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     ctx.db.$client.close();
   });
 
@@ -255,6 +256,7 @@ describe("authentication", () => {
     });
 
     it("keeps the Session the request carries when creating the new Session fails", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
       const { employee, cookie } = await loginAs(ctx, "worker");
       // Fault injection: from now on the database refuses every new Session.
       ctx.db.$client.exec(
@@ -423,6 +425,22 @@ describe("authentication", () => {
       await request(ctx.app).get("/auth/me").set("Cookie", cookie);
 
       expect(ctx.db.select().from(sessions).all()).toHaveLength(0);
+    });
+  });
+
+  describe("unexpected errors", () => {
+    it("answer 500 internal_error as JSON, without the error message or a stack trace", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const { cookie } = await loginAs(ctx, "worker");
+      // The database fails, as in tests/health.test.ts: every Session lookup now throws.
+      ctx.db.$client.close();
+
+      const response = await request(ctx.app).get("/auth/me").set("Cookie", cookie);
+
+      expect(response.status).toBe(500);
+      expect(response.headers["content-type"]).toMatch(/^application\/json/);
+      expect(response.body).toEqual({ error: "internal_error" });
+      expect(response.text).not.toMatch(/database|connection|at .+:\d+/i);
     });
   });
 });
