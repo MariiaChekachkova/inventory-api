@@ -18,4 +18,12 @@ _Avoid_: Administrator, manager, superuser
 
 **Worker**:
 An Employee with the Worker Role. What a Worker may do with the warehouse is decided with the warehouse feature.
-_Avoid_: Staff member, operator
+_Avoid_: Staff member
+
+**Session**:
+The period in which one Employee is signed in on one device, from login until logout or expiry. An Employee may have several Sessions at once.
+_Avoid_: Login (as a noun), token
+
+**Operator**:
+The person who runs the server and creates Admins from the command line, outside the API. Operator is not a Role.
+_Avoid_: Sysadmin, root user

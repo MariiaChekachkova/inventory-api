@@ -53,6 +53,8 @@ Settings come from environment variables. `dev`, `start`, `db:migrate` and `admi
 
 `.env` and `data/` are git-ignored.
 
+In a production deployment, also set `NODE_ENV=production`. The app does not read it, but Express does: it switches Express to production mode. For example, any error that reaches Express's own default handler then gets a response without a stack trace.
+
 ## Creating an Admin
 
 There is no public registration. The operator creates an Admin from the command line, at any time, also when Admins exist (for example, to recover access):
@@ -107,6 +109,7 @@ Error bodies:
 - `409 {"error":"email_taken"}`: another Employee already has this email, in any letter case.
 - `413 {"error":"payload_too_large"}`: the JSON body is larger than the parser's limit (100 KB, the Express default).
 - `415 {"error":"unsupported_media_type"}`: the JSON body declares a charset that is not a UTF charset (for example `latin1`), or a `Content-Encoding` the server cannot decode.
+- `500 {"error":"internal_error"}`: an unexpected server error, for example a database failure. The response has no error message and no stack trace; the full error is written to the server log (standard error).
 
 ### `POST /auth/login`
 
@@ -223,9 +226,14 @@ The storage and migration approach is recorded in [ADR 0001](docs/adr/0001-sqlit
 
 ## Tests
 
-Tests live in `tests/` and call the app over HTTP with Supertest. Each test opens a fresh in-memory SQLite database (`:memory:`) and applies the same migrations as production, so no file database is touched. Tests use light scrypt parameters.
+Tests live in `tests/` and call the app over HTTP with Supertest. Test databases:
 
-Files named `*.sequential.test.ts` hash with the production scrypt parameters (about 128 MB of memory each). They run in a separate Vitest project, one file at a time (see `vitest.config.ts`). `admin-cli.sequential.test.ts` runs the `admin:create` script as a separate process against a temporary SQLite file per test, which it removes afterwards. Hidden terminal input is checked by hand.
+- Most tests open a fresh in-memory SQLite database (`:memory:`) per test and apply the same migrations as production.
+- `admin-cli.sequential.test.ts` runs the `admin:create` script as a separate process. Each of its tests creates a temporary SQLite file in the system temp folder and removes it afterwards.
+
+No test touches the working database (`DATABASE_URL`).
+
+Tests that build the app pass light scrypt parameters. Files named `*.sequential.test.ts` hash with the production scrypt parameters (about 128 MB of memory each). They run in a separate Vitest project, one file at a time (see `vitest.config.ts`). Hidden terminal input is checked by hand.
 
 ```sh
 npm test

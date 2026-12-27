@@ -1,6 +1,6 @@
 # Employee authentication
 
-Status: ready-for-agent
+Status: done
 
 ## Problem Statement
 
@@ -75,7 +75,8 @@ There is no public registration. The person who runs the server creates the firs
 - **Cookie settings.** One place builds the cookie name and attributes from the `secure` setting, used for both setting and clearing the cookie.
 - **Admin CLI.** An entry point run as `npm run admin:create -- --email <email> --name <name>`. It always creates an Employee with the Admin Role, at any time, through the Employees module. It uses the same database configuration as `db:migrate`.
 - **Validation.** Request bodies are validated with `zod`, a new dependency. Check the installed version and its official docs before using its API. Validation schemas are strict: unknown fields fail.
-- **JSON body parsing.** There is no app-wide JSON body parser. Each route that accepts a body attaches the JSON parser in its own handler chain: on protected routes after the authentication middleware and after the Role guard, if the route has one; on `POST /auth/login` before its validation. An error handler turns a JSON parse failure into `400 {"error":"validation_error"}` with the same body shape as other validation errors.
+- **JSON body parsing.** There is no app-wide JSON body parser. Each route that accepts a body attaches the JSON parser in its own handler chain: on protected routes after the authentication middleware and after the Role guard, if the route has one; on `POST /auth/login` before its validation. An error handler turns a JSON parse failure into `400 {"error":"validation_error"}` with the same body shape as other validation errors. Two other parser failures keep the parser's status and get a JSON body instead of the default HTML page: a body larger than the parser's limit (100 KB, the Express default) answers `413 {"error":"payload_too_large"}`, and a body with a charset that is not a UTF charset (for example `latin1`) or a `Content-Encoding` the server cannot decode answers `415 {"error":"unsupported_media_type"}`.
+- **Unexpected errors.** The last error handler turns any unexpected error (for example a database failure) into `500 {"error":"internal_error"}`. The response never contains the error message or a stack trace; the full error goes only to the server log. Errors that carry a 4xx status and are not listed above keep Express's default handling.
 - **App factory.** `createApp` keeps taking its dependencies explicitly. New dependencies: a clock (`() => Date`), the cookie `secure` setting, and optional password hashing parameters. When hashing parameters are not given, the production constants are used. Only tests pass them.
 - **Config.** `loadConfig` reads `SESSION_COOKIE_SECURE`: `true` or `false`, default `true`; any other value is a startup error, like an invalid `PORT`. `.env.example` sets it to `false` with a comment that it is for local HTTP only. The README documents the variable, the new endpoints and the CLI.
 
@@ -112,6 +113,9 @@ Error bodies:
 - `401 {"error":"invalid_credentials"}`: unknown email or wrong password; the same body for both.
 - `403 {"error":"forbidden"}`: signed in, but the Role is not allowed.
 - `409 {"error":"email_taken"}`
+- `413 {"error":"payload_too_large"}`: the JSON body is larger than the parser's limit.
+- `415 {"error":"unsupported_media_type"}`: the JSON body has an unsupported charset or `Content-Encoding`.
+- `500 {"error":"internal_error"}`: an unexpected error; no internal details.
 
 Endpoints:
 
@@ -180,6 +184,8 @@ Some tests hash with the production scrypt parameters: the production hashing pa
 - Malformed JSON: `POST /employees` with a malformed JSON body answers `401` for an anonymous request, `403` for a Worker and `400 validation_error` for an Admin. `POST /auth/login` with a malformed JSON body answers `400 validation_error`.
 - Production hashing parameters: one test creates an Employee without passing parameters and checks two things. First, the stored hash starts with `scrypt$131072$8$1$`. Second, the stored hash equals an independent computation: the test takes the salt from the stored value, runs `scrypt` from `node:crypto` itself over the NFKC-normalized password with `N=2^17, r=8, p=1`, a 32-byte key and a `maxmem` large enough for these parameters, and compares the result with the stored hash. The test does not call the password hashing module to compute the expected value. This test is slower by design.
 - Config: `SESSION_COOKIE_SECURE` defaults to `true`, accepts `true` and `false`, and rejects other values.
+- Parser errors: `POST /auth/login` with a body over the size limit answers `413 payload_too_large`; with an unsupported charset or `Content-Encoding` it answers `415 unsupported_media_type`; both with a JSON body.
+- Unexpected errors: when the test closes its in-memory database (as `tests/health.test.ts` does), a request with a valid Session cookie answers `500 {"error":"internal_error"}` as JSON, without the error message or a stack trace.
 
 ### CLI checks
 
