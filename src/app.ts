@@ -5,6 +5,7 @@ import type { HashParams } from "./auth/password.js";
 import { authRouter, loginRouter } from "./routes/auth.js";
 import { employeesRouter } from "./routes/employees.js";
 import { healthRouter } from "./routes/health.js";
+import { productsRouter } from "./routes/products.js";
 import { validationErrorBody } from "./validation.js";
 
 export interface AppDeps {
@@ -28,6 +29,7 @@ export function createApp({ db, clock, cookieSecure, hashParams }: AppDeps): Exp
   app.use(authenticate({ db, clock, cookieSecure }));
   app.use(authRouter({ db, cookieSecure }));
   app.use(employeesRouter({ db, clock, hashParams }));
+  app.use(productsRouter({ db, clock }));
 
   app.use(bodyParserErrorHandler);
   app.use(unexpectedErrorHandler);

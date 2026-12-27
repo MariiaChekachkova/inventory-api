@@ -1,6 +1,6 @@
 # inventory-api
 
-Inventory API for a small shop. It has Employee sign-in with database Sessions, creation of Employees by an Admin, and a health check. Every endpoint except `GET /health` and `POST /auth/login` requires a signed-in Employee.
+Inventory API for a small shop. It has Employee sign-in with database Sessions, creation of Employees by an Admin, a list of Products with their Stock Levels, and a health check. Every endpoint except `GET /health` and `POST /auth/login` requires a signed-in Employee.
 
 ## Requirements
 
@@ -106,7 +106,9 @@ Error bodies:
 - `401 {"error":"unauthorized"}`: no Session, an unknown Session, or an expired Session.
 - `401 {"error":"invalid_credentials"}`: an unknown email or a wrong password; the same body for both.
 - `403 {"error":"forbidden"}`: signed in, but the Role is not allowed.
+- `404 {"error":"not_found"}`: the Product does not exist.
 - `409 {"error":"email_taken"}`: another Employee already has this email, in any letter case.
+- `409 {"error":"sku_taken"}`: another Product already has this SKU, in any letter case.
 - `413 {"error":"payload_too_large"}`: the JSON body is larger than the parser's limit (100 KB, the Express default).
 - `415 {"error":"unsupported_media_type"}`: the JSON body declares a charset that is not a UTF charset (for example `latin1`), or a `Content-Encoding` the server cannot decode.
 - `500 {"error":"internal_error"}`: an unexpected server error, for example a database failure. The response has no error message and no stack trace; the full error is written to the server log (standard error).
@@ -169,6 +171,60 @@ curl -i -b jar.txt -X POST http://localhost:3000/employees \
 
 **Role rule.** A route that needs a Role uses the Role guard `requireRole(role)` from `src/auth/require-role.ts`. It goes after the authentication middleware and before the route's JSON parser, so an invalid body never turns a `403` into a `400`.
 
+### Products
+
+The Product representation:
+
+```json
+{"id":1,"name":"Sugar","sku":"SUG-1","unit":"kg","stockLevel":0,"createdAt":"2026-03-01T10:00:00.000Z"}
+```
+
+- `sku` is the SKU as it was entered, after trimming, in its original letter case.
+- `stockLevel` is the current Stock Level, a JSON number in the Product's Unit. A new Product has a Stock Level of 0. There are no Stock Movements yet, so every Stock Level is 0.
+- `createdAt` is ISO 8601 in UTC.
+
+A Product id in the path is a positive integer in decimal digits. Any other value (for example `abc`, `0`, `-1`, `1.5` or `01`) answers `404 {"error":"not_found"}`, like an id that does not exist. The Product endpoints ignore the query string.
+
+#### `POST /products`
+
+Requires a Session and the Admin Role. Body: `{"name": "...", "sku": "...", "unit": "kg"}`, all required, no other fields.
+
+- Name: a string, trimmed, 1 to 200 characters. Not unique: two Products may have the same name.
+- SKU: a string, trimmed, 1 to 64 characters. Unique among all Products, ignoring letter case in any script (`SUG-1` and `sug-1`, `АБВ-1` and `абв-1` are the same SKU).
+- Unit: one of `pcs`, `kg`, `g`, `l`, `ml`, `m`, `pack`, in exactly this lower case.
+- Lengths are counted in Unicode code points after trimming.
+
+The checks run in this order, and the first failure answers:
+
+1. Session: `401 {"error":"unauthorized"}`.
+2. Role: `403 {"error":"forbidden"}` for a Worker, whatever the body.
+3. Body: `400 validation_error`, with each failing field in `details` (`"Unknown field"` for unknown ones). A malformed JSON body answers `400` with `field` `body`.
+4. Uniqueness: `409 {"error":"sku_taken"}`. The unique index on the lower-cased SKU decides, so of two simultaneous requests with the same SKU, one gets `201` and the other `409`.
+
+On success: `201` with the Product representation, with `stockLevel` 0.
+
+```sh
+curl -i -b jar.txt -X POST http://localhost:3000/products \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Sugar","sku":"SUG-1","unit":"kg"}'
+```
+
+#### `GET /products`
+
+Requires a Session; Admin and Worker. Answers `200` with a JSON array of all Products, including Products with a Stock Level of 0, or `[]`. Sorted by name, ignoring letter case for ASCII letters only (`apple`, `Banana`, `cherry`), then by the lower-cased SKU, then by id. No paging, search or filters.
+
+```sh
+curl -i -b jar.txt http://localhost:3000/products
+```
+
+#### `GET /products/:id`
+
+Requires a Session; Admin and Worker. Answers `200` with the Product representation, or `404 {"error":"not_found"}`.
+
+```sh
+curl -i -b jar.txt http://localhost:3000/products/1
+```
+
 ### `GET /health`
 
 Reports whether the server and its database respond. It runs `select 1` against the database.
@@ -191,6 +247,8 @@ src/
     require-role.ts Role guard: requireRole(role) answers 403 for another Role
   employees/
     employees.ts    createEmployee (the single create function) and lookup by email
+  products/
+    products.ts     create, find and list Products; validation and the Product representation
   sessions/
     sessions.ts     create, resolve and delete Sessions; delete expired Sessions
   cli/
@@ -198,12 +256,13 @@ src/
     read-password.ts reads the password: hidden terminal input or standard input
   db/
     client.ts       createDb(url), runMigrations(db) and hasPendingMigrations(db)
-    schema.ts       Drizzle table definitions: employees, sessions
+    schema.ts       Drizzle table definitions: employees, sessions, products
     migrate.ts      entry point for npm run db:migrate
   routes/
     health.ts       GET /health
     auth.ts         POST /auth/login, POST /auth/logout, GET /auth/me
     employees.ts    POST /employees
+    products.ts     POST /products, GET /products, GET /products/:id
 drizzle/            generated SQL migrations, committed to git; meta/_journal.json
                     is the drizzle-kit index the migrator reads
 tests/              Vitest + Supertest tests
