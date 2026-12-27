@@ -1,6 +1,6 @@
 # 03: Stock Movement history with cursor paging
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Spec:** `.scratch/warehouse/spec.md`
 
