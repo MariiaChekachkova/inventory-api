@@ -1,6 +1,6 @@
 # 02: Record Receipts
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Spec:** `.scratch/warehouse/spec.md`
 
