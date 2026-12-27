@@ -9,7 +9,15 @@ export function sessionCookieName(secure: boolean): string {
 }
 
 export function sessionCookieOptions(secure: boolean, expires: Date): CookieOptions {
-  return { httpOnly: true, sameSite: "strict", path: "/", secure, expires };
+  return { ...sessionCookieAttributes(secure), expires };
+}
+
+/**
+ * The same attributes as when the cookie is set, without an expiry:
+ * `res.clearCookie` adds an expiry in the past.
+ */
+export function sessionCookieAttributes(secure: boolean): CookieOptions {
+  return { httpOnly: true, sameSite: "strict", path: "/", secure };
 }
 
 /** Reads the session token from the request's `Cookie` header, if present. */

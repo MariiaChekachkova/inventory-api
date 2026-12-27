@@ -72,7 +72,7 @@ printf '%s\n' "$PW" | npm run admin:create -- --email admin@shop.test --name "An
 
 Every endpoint requires a valid Session, except `GET /health` and `POST /auth/login`. This is protection by default: a route is public only if it is mounted before the authentication middleware in `src/app.ts`. Without a valid Session, every other path answers `401 {"error":"unauthorized"}`, even a path that does not exist. With a valid Session, an unknown path answers `404`.
 
-A Session lasts seven days from login. Using it does not extend it. An Employee may have several Sessions at once, for example on several devices.
+A Session lasts seven days from login. Using it does not extend it. An Employee may have several Sessions at once, for example on several devices. Logout ends only the Session of the device that signs out.
 
 Error bodies:
 
@@ -89,11 +89,21 @@ Public. Body: `{"email": "...", "password": "..."}`, both non-empty strings, no 
 - The email is trimmed and lower-cased. The password is normalized to Unicode NFKC, as when it was set. A password longer than 1024 characters is refused without hashing.
 - `204` with the session cookie set: `HttpOnly`, `SameSite=Strict`, `Path=/`, no `Domain`, `Expires` seven days after login, and `Secure` when `SESSION_COOKIE_SECURE` is `true`.
 - `400 validation_error` or `401 invalid_credentials` otherwise; `413` or `415` when the body cannot be read (see the error bodies above).
+- Session replacement: if the request carries a valid session cookie and the credentials are correct, that Session is deleted before the new one is created. A failed login (`400` or `401`) touches no Session, so it does not sign the device out. Sessions on other devices are kept.
+- A successful login also deletes all expired Sessions, of every Employee.
 
 ```sh
 curl -i -c jar.txt -X POST http://localhost:3000/auth/login \
   -H 'Content-Type: application/json' \
   -d '{"email":"admin@shop.test","password":"correct horse battery staple"}'
+```
+
+### `POST /auth/logout`
+
+Requires a Session. Deletes the current Session and answers `204`. The response clears the session cookie: same name and attributes as when it was set, an empty value and an expiry in the past. Sessions on other devices are kept. Without a valid Session: `401 {"error":"unauthorized"}`.
+
+```sh
+curl -i -b jar.txt -c jar.txt -X POST http://localhost:3000/auth/logout
 ```
 
 ### `GET /auth/me`
@@ -126,7 +136,7 @@ src/
   employees/
     employees.ts    createEmployee (the single create function) and lookup by email
   sessions/
-    sessions.ts     create a Session, resolve a token to its Employee
+    sessions.ts     create, resolve and delete Sessions; delete expired Sessions
   cli/
     admin-create.ts entry point for npm run admin:create
     read-password.ts reads the password from standard input
@@ -136,7 +146,7 @@ src/
     migrate.ts      entry point for npm run db:migrate
   routes/
     health.ts       GET /health
-    auth.ts         POST /auth/login, GET /auth/me
+    auth.ts         POST /auth/login, POST /auth/logout, GET /auth/me
 drizzle/            generated SQL migrations, committed to git; meta/_journal.json
                     is the drizzle-kit index the migrator reads
 tests/              Vitest + Supertest tests

@@ -25,7 +25,7 @@ export function createApp({ db, clock, cookieSecure, hashParams }: AppDeps): Exp
 
   // Everything below requires a valid Session, including unknown paths.
   app.use(authenticate({ db, clock, cookieSecure }));
-  app.use(authRouter());
+  app.use(authRouter({ db, cookieSecure }));
 
   app.use(bodyParserErrorHandler);
   return app;

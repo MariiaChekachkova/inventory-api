@@ -143,6 +143,8 @@ Endpoints:
 
 A good test checks behavior a caller can observe: HTTP status codes, response bodies, `Set-Cookie` headers, CLI output and exit results, and what a later request can or cannot do. Tests do not check internal function calls, private helpers or the exact SQL. Tests may read the database only where the database itself is the observable result, for example that the stored hash uses the production parameters or that logout removed the Session. Tests may also change an Employee's Role directly in the test database, because no endpoint changes Roles yet; this is how they check that the Role is read from the database on every request.
 
+One more agreed exception: to check that the Session changes of a successful login roll back together, a test may create an SQL trigger that makes inserts into the Session table fail. The trigger is allowed only in the test's own isolated in-memory database, never in a file database or in production code. The test still checks the result through the HTTP seam: the login fails and the Session the request carried still works.
+
 The dummy verification for unknown emails is checked in code review, not by tests. Do not add response-time tests: they are unstable.
 
 Prior art: `tests/health.test.ts`, which builds the app with `createApp`, uses a fresh in-memory SQLite database with the real migrations for each test, and calls it over HTTP with Supertest.

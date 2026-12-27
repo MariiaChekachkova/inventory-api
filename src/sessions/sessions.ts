@@ -1,8 +1,11 @@
 import { createHash, randomBytes } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { eq, lte } from "drizzle-orm";
 import type { Database } from "../db/client.js";
 import { employees, sessions } from "../db/schema.js";
 import { employeeColumns, type Employee } from "../employees/employees.js";
+
+/** The database or an open transaction: enough to read and write Sessions. */
+type SessionStore = Pick<Database, "select" | "insert" | "delete">;
 
 /** A Session expires seven days after creation. The expiry is never extended. */
 export const SESSION_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
@@ -13,7 +16,7 @@ function hashToken(token: string): string {
 
 /** Creates a Session. Returns the token for the cookie; only its SHA-256 hash is stored. */
 export function createSession(
-  db: Database,
+  db: SessionStore,
   employeeId: number,
   now: Date,
 ): { token: string; expiresAt: Date } {
@@ -46,4 +49,33 @@ export function resolveSession(db: Database, token: string, now: Date): Employee
     return undefined;
   }
   return row.employee;
+}
+
+/** Deletes the Session with this token. Does nothing if there is none. */
+export function deleteSession(db: SessionStore, token: string): void {
+  db.delete(sessions).where(eq(sessions.tokenHash, hashToken(token))).run();
+}
+
+/** Deletes every expired Session, of any Employee. A Session expires at its `expiresAt`. */
+export function deleteExpiredSessions(db: SessionStore, now: Date): void {
+  db.delete(sessions).where(lte(sessions.expiresAt, now)).run();
+}
+
+/**
+ * The Session changes of a successful login, in one transaction: deletes every expired Session,
+ * deletes the Session with `previousToken` (the one this device had), and creates a new one.
+ * If any step fails, none of them takes effect, so the previous Session still works.
+ * Call it only after the credentials are verified.
+ */
+export function replaceSession(
+  db: Database,
+  employeeId: number,
+  previousToken: string | undefined,
+  now: Date,
+): { token: string; expiresAt: Date } {
+  return db.transaction((tx) => {
+    deleteExpiredSessions(tx, now);
+    if (previousToken !== undefined) deleteSession(tx, previousToken);
+    return createSession(tx, employeeId, now);
+  });
 }

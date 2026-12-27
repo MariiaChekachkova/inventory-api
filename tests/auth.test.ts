@@ -14,6 +14,8 @@ import {
 
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 
+const byNumber = (a: number, b: number) => a - b;
+
 function login(ctx: TestContext, body: unknown) {
   return request(ctx.app).post("/auth/login").send(body as object);
 }
@@ -211,6 +213,77 @@ describe("authentication", () => {
     });
   });
 
+  describe("POST /auth/login, Session replacement", () => {
+    it("deletes the Session the request carries: the old cookie answers 401, the new one works", async () => {
+      const { employee, cookie: oldCookie } = await loginAs(ctx, "worker");
+
+      const response = await request(ctx.app)
+        .post("/auth/login")
+        .set("Cookie", oldCookie)
+        .send({ email: employee.email, password: PASSWORD });
+
+      expect(response.status).toBe(204);
+      const newCookie = cookieHeader(response);
+      expect(newCookie).not.toBe(oldCookie);
+      expect((await request(ctx.app).get("/auth/me").set("Cookie", oldCookie)).status).toBe(401);
+      expect((await request(ctx.app).get("/auth/me").set("Cookie", newCookie)).status).toBe(200);
+    });
+
+    it.each([
+      ["400 validation_error for an invalid body", 400, "validation_error", (email: string) => ({ email })],
+      [
+        "401 invalid_credentials for a wrong password",
+        401,
+        "invalid_credentials",
+        (email: string) => ({ email, password: "wrong password here" }),
+      ],
+      [
+        "401 invalid_credentials for an unknown email",
+        401,
+        "invalid_credentials",
+        (_email: string) => ({ email: "nobody@shop.test", password: PASSWORD }),
+      ],
+    ])("keeps the Session the request carries after a failed login with %s", async (_label, status, error, body) => {
+      const { employee, cookie } = await loginAs(ctx, "worker");
+
+      const response = await request(ctx.app).post("/auth/login").set("Cookie", cookie).send(body(employee.email));
+
+      expect(response.status).toBe(status);
+      expect(response.body.error).toBe(error);
+      expect(parseSetCookie(response)).toEqual([]);
+      expect((await request(ctx.app).get("/auth/me").set("Cookie", cookie)).status).toBe(200);
+    });
+
+    it("keeps the Session the request carries when creating the new Session fails", async () => {
+      const { employee, cookie } = await loginAs(ctx, "worker");
+      // Fault injection: from now on the database refuses every new Session.
+      ctx.db.$client.exec(
+        "CREATE TRIGGER refuse_new_sessions BEFORE INSERT ON sessions BEGIN SELECT RAISE(ABORT, 'refused'); END",
+      );
+
+      const response = await request(ctx.app)
+        .post("/auth/login")
+        .set("Cookie", cookie)
+        .send({ email: employee.email, password: PASSWORD });
+
+      expect(response.status).toBe(500);
+      expect(parseSetCookie(response)).toEqual([]);
+      expect((await request(ctx.app).get("/auth/me").set("Cookie", cookie)).status).toBe(200);
+    });
+
+    it("keeps the Sessions of the same Employee on other devices", async () => {
+      const { employee, cookie: deviceA } = await loginAs(ctx, "worker");
+      const deviceB = cookieHeader(await login(ctx, { email: employee.email, password: PASSWORD }));
+
+      await request(ctx.app)
+        .post("/auth/login")
+        .set("Cookie", deviceA)
+        .send({ email: employee.email, password: PASSWORD });
+
+      expect((await request(ctx.app).get("/auth/me").set("Cookie", deviceB)).status).toBe(200);
+    });
+  });
+
   describe("GET /auth/me", () => {
     it("returns the signed-in Employee without password data", async () => {
       const { employee, cookie } = await loginAs(ctx, "admin");
@@ -252,6 +325,61 @@ describe("authentication", () => {
     });
   });
 
+  describe("POST /auth/logout", () => {
+    it.each([
+      [false, "session"],
+      [true, "__Host-session"],
+    ])("with secure=%s answers 204 and clears the %s cookie with the same attributes", async (secure, name) => {
+      ctx.db.$client.close();
+      ctx = createTestContext({ secure });
+      const { cookie } = await loginAs(ctx, "worker");
+
+      const response = await request(ctx.app).post("/auth/logout").set("Cookie", cookie);
+
+      expect(response.status).toBe(204);
+      const cookies = parseSetCookie(response);
+      expect(cookies).toHaveLength(1);
+      const [cleared] = cookies;
+      expect(cleared.name).toBe(name);
+      expect(cleared.value).toBe("");
+      expect(new Date(cleared.attributes.expires as string).getTime()).toBeLessThan(ctx.clock.now().getTime());
+      expect(cleared.attributes.httponly).toBe(true);
+      expect(cleared.attributes.samesite).toBe("Strict");
+      expect(cleared.attributes.path).toBe("/");
+      expect(cleared.attributes.domain).toBeUndefined();
+      expect(cleared.attributes.secure).toBe(secure ? true : undefined);
+    });
+
+    it("ends the Session: the old cookie answers 401 on GET /auth/me", async () => {
+      const { cookie } = await loginAs(ctx, "worker");
+
+      await request(ctx.app).post("/auth/logout").set("Cookie", cookie);
+
+      const response = await request(ctx.app).get("/auth/me").set("Cookie", cookie);
+      expect(response.status).toBe(401);
+      expect(response.body).toEqual({ error: "unauthorized" });
+    });
+
+    it("keeps the Session of the same Employee on another device", async () => {
+      const { employee, cookie: deviceA } = await loginAs(ctx, "worker");
+      const deviceB = cookieHeader(await login(ctx, { email: employee.email, password: PASSWORD }));
+
+      await request(ctx.app).post("/auth/logout").set("Cookie", deviceA);
+
+      const response = await request(ctx.app).get("/auth/me").set("Cookie", deviceB);
+      expect(response.status).toBe(200);
+      expect(response.body.id).toBe(employee.id);
+    });
+
+    it("answers 401 unauthorized without a Session, without a cookie", async () => {
+      const response = await request(ctx.app).post("/auth/logout");
+
+      expect(response.status).toBe(401);
+      expect(response.body).toEqual({ error: "unauthorized" });
+      expect(parseSetCookie(response)).toEqual([]);
+    });
+  });
+
   describe("Session lifetime", () => {
     it("works just before seven days, is not extended by use, and fails at seven days", async () => {
       const { cookie } = await loginAs(ctx, "worker");
@@ -266,6 +394,25 @@ describe("authentication", () => {
       const expired = await request(ctx.app).get("/auth/me").set("Cookie", cookie);
       expect(expired.status).toBe(401);
       expect(expired.body).toEqual({ error: "unauthorized" });
+    });
+
+    it("deletes all expired Sessions on a successful login, including those of other Employees", async () => {
+      const expiredOwner = await loginAs(ctx, "worker");
+      ctx.clock.advance(SEVEN_DAYS_MS / 7);
+      const validOwner = await loginAs(ctx, "admin");
+      ctx.clock.advance(SEVEN_DAYS_MS - SEVEN_DAYS_MS / 7);
+      const sessionOwners = () =>
+        ctx.db
+          .select({ employeeId: sessions.employeeId })
+          .from(sessions)
+          .all()
+          .map((row) => row.employeeId)
+          .sort(byNumber);
+      expect(sessionOwners()).toEqual([expiredOwner.employee.id, validOwner.employee.id].sort(byNumber));
+
+      const newcomer = await loginAs(ctx, "worker");
+
+      expect(sessionOwners()).toEqual([validOwner.employee.id, newcomer.employee.id].sort(byNumber));
     });
 
     it("deletes the expired Session row when it is presented", async () => {
