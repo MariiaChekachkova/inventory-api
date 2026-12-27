@@ -6,6 +6,10 @@
 
 Issues are tracked as local markdown files under `.scratch/<feature>/`. See `docs/agents/issue-tracker.md`.
 
+### Completed features
+
+A spec or ticket with `Status: done` is history. Read it only when the user asks for it; take the current behavior from the code, `README.md`, `GLOSSARY.md` and `docs/adr/`.
+
 ### Triage labels
 
 Default vocabulary: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.

@@ -20,18 +20,18 @@ A signed-in Admin creates a Worker or another Admin through `POST /employees`. A
 
 ## Acceptance criteria
 
-- [ ] An Admin creates a Worker: `201` with `{id, email, name, role, createdAt}` and no password data.
-- [ ] An Admin creates another Admin: `201`.
-- [ ] The created Employee signs in with the given password, and `GET /auth/me` shows the given Role.
-- [ ] Without a Session: `401 {"error":"unauthorized"}`.
-- [ ] A Worker: `403 {"error":"forbidden"}`, also when the body is invalid.
-- [ ] Malformed JSON: `401` for an anonymous request, `403` for a Worker, `400 validation_error` for an Admin.
-- [ ] Validation errors list the failing fields in `details`; extra fields fail.
-- [ ] Password limits in code points after normalization: 14 and 129 fail, 15 and 128 pass, including a Cyrillic password.
-- [ ] Email is stored trimmed and lower-cased; a duplicate email in a different case answers `409 {"error":"email_taken"}`.
-- [ ] Two concurrent `POST /employees` requests from an Admin with the same email answer one `201` and one `409 {"error":"email_taken"}` (in any order), checked by an HTTP test; afterwards exactly one Employee with that email exists.
-- [ ] `npm test` and `npm run typecheck` pass.
-- [ ] README is updated.
+- [x] An Admin creates a Worker: `201` with `{id, email, name, role, createdAt}` and no password data.
+- [x] An Admin creates another Admin: `201`.
+- [x] The created Employee signs in with the given password, and `GET /auth/me` shows the given Role.
+- [x] Without a Session: `401 {"error":"unauthorized"}`.
+- [x] A Worker: `403 {"error":"forbidden"}`, also when the body is invalid.
+- [x] Malformed JSON: `401` for an anonymous request, `403` for a Worker, `400 validation_error` for an Admin.
+- [x] Validation errors list the failing fields in `details`; extra fields fail.
+- [x] Password limits in code points after normalization: 14 and 129 fail, 15 and 128 pass, including a Cyrillic password.
+- [x] Email is stored trimmed and lower-cased; a duplicate email in a different case answers `409 {"error":"email_taken"}`.
+- [x] Two concurrent `POST /employees` requests from an Admin with the same email answer one `201` and one `409 {"error":"email_taken"}` (in any order), checked by an HTTP test; afterwards exactly one Employee with that email exists.
+- [x] `npm test` and `npm run typecheck` pass.
+- [x] README is updated.
 
 ## Testing seams
 

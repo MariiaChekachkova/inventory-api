@@ -22,17 +22,17 @@ The operator can create an Admin from a terminal with hidden password input and 
 
 ## Acceptance criteria
 
-- [ ] Missing `--email` or `--name`: exit code `1`, message names the argument, no Employee created.
-- [ ] Success: exit code `0`, id and email printed, the output does not contain the password; the created Employee signs in through `POST /auth/login`, and `GET /auth/me` shows `"role":"admin"`.
-- [ ] Taken email in a different letter case: exit code `1`, message says the email is taken, no second Employee created.
-- [ ] Invalid email, invalid name, password of 14 or 129 characters: exit code `1`, message names the field, no Employee created.
-- [ ] Database without migrations: exit code `1`, message tells the operator to run `npm run db:migrate`.
-- [ ] Creating an Admin through the create function applies the same validation and `email_taken` rules as `POST /employees`.
-- [ ] The CLI process tests use a separate temporary SQLite file per test and remove it afterwards.
-- [ ] The CLI process tests run sequentially with the other production-parameter tests, never in parallel with each other.
-- [ ] Manual terminal checks below pass.
-- [ ] `npm test` and `npm run typecheck` pass.
-- [ ] README is updated.
+- [x] Missing `--email` or `--name`: exit code `1`, message names the argument, no Employee created.
+- [x] Success: exit code `0`, id and email printed, the output does not contain the password; the created Employee signs in through `POST /auth/login`, and `GET /auth/me` shows `"role":"admin"`.
+- [x] Taken email in a different letter case: exit code `1`, message says the email is taken, no second Employee created.
+- [x] Invalid email, invalid name, password of 14 or 129 characters: exit code `1`, message names the field, no Employee created.
+- [x] Database without migrations: exit code `1`, message tells the operator to run `npm run db:migrate`.
+- [x] Creating an Admin through the create function applies the same validation and `email_taken` rules as `POST /employees`.
+- [x] The CLI process tests use a separate temporary SQLite file per test and remove it afterwards.
+- [x] The CLI process tests run sequentially with the other production-parameter tests, never in parallel with each other.
+- [x] Manual terminal checks below pass.
+- [x] `npm test` and `npm run typecheck` pass.
+- [x] README is updated.
 
 ## Testing seams
 

@@ -31,27 +31,27 @@ Not in this ticket: logout and Session replacement (02), the finished CLI (03), 
 
 ## Acceptance criteria
 
-- [ ] `GET /health` answers `200` without a Session.
-- [ ] Without a Session, `GET /auth/me` and any unknown path answer `401 {"error":"unauthorized"}`; with a valid Session an unknown path answers `404`.
-- [ ] A correct login answers `204` and sets the cookie with the expected name and attributes, checked in both `secure` modes.
-- [ ] Email case and surrounding spaces are ignored at login.
-- [ ] A password typed in another Unicode normalization form (NFC vs NFD) signs in.
-- [ ] An unknown email and a wrong password both answer `401 {"error":"invalid_credentials"}`.
-- [ ] A password longer than 1024 characters answers `401 invalid_credentials`.
-- [ ] Invalid login bodies (missing fields, empty strings, non-strings, extra fields, non-JSON body) answer `400` with `validation_error` and `details`.
-- [ ] A malformed JSON login body answers `400 validation_error`.
-- [ ] `GET /auth/me` answers `200` with `{id, email, name, role, createdAt}` and no password data.
-- [ ] A Session works just before seven days after login and answers `401` at seven days (using the clock); use does not extend it; the expired Session row is deleted when it is presented.
-- [ ] Two logins of the same Employee give two Sessions that both work.
-- [ ] The Role is read from the database on every request: after a test changes an Employee's Role directly in the test database, `GET /auth/me` with the same Session shows the new Role. No endpoint for changing a Role is added.
-- [ ] `GET /auth/me` changes no business data; its only write is deleting an expired Session it resolves.
-- [ ] The cookie `Expires` equals the Session's expiry time.
-- [ ] `loadConfig` defaults `SESSION_COOKIE_SECURE` to `true`, accepts `true` and `false`, and rejects other values.
-- [ ] The production hashing parameters test passes: the stored hash starts with `scrypt$131072$8$1$` and equals an independent `node:crypto` scrypt computation over the NFKC-normalized password with the salt from the stored value. The test does not call the password hashing module for the expected value.
-- [ ] Tests that hash with production parameters run sequentially, never in parallel with each other. Production parameters are not lowered.
-- [ ] The minimal `admin:create` creates an Admin from a piped password, prints the id and email, and exits with `0`; it exits with `1` on invalid input or a taken email, and when standard input is a terminal.
-- [ ] `npm test` and `npm run typecheck` pass.
-- [ ] README and `.env.example` are updated.
+- [x] `GET /health` answers `200` without a Session.
+- [x] Without a Session, `GET /auth/me` and any unknown path answer `401 {"error":"unauthorized"}`; with a valid Session an unknown path answers `404`.
+- [x] A correct login answers `204` and sets the cookie with the expected name and attributes, checked in both `secure` modes.
+- [x] Email case and surrounding spaces are ignored at login.
+- [x] A password typed in another Unicode normalization form (NFC vs NFD) signs in.
+- [x] An unknown email and a wrong password both answer `401 {"error":"invalid_credentials"}`.
+- [x] A password longer than 1024 characters answers `401 invalid_credentials`.
+- [x] Invalid login bodies (missing fields, empty strings, non-strings, extra fields, non-JSON body) answer `400` with `validation_error` and `details`.
+- [x] A malformed JSON login body answers `400 validation_error`.
+- [x] `GET /auth/me` answers `200` with `{id, email, name, role, createdAt}` and no password data.
+- [x] A Session works just before seven days after login and answers `401` at seven days (using the clock); use does not extend it; the expired Session row is deleted when it is presented.
+- [x] Two logins of the same Employee give two Sessions that both work.
+- [x] The Role is read from the database on every request: after a test changes an Employee's Role directly in the test database, `GET /auth/me` with the same Session shows the new Role. No endpoint for changing a Role is added.
+- [x] `GET /auth/me` changes no business data; its only write is deleting an expired Session it resolves.
+- [x] The cookie `Expires` equals the Session's expiry time.
+- [x] `loadConfig` defaults `SESSION_COOKIE_SECURE` to `true`, accepts `true` and `false`, and rejects other values.
+- [x] The production hashing parameters test passes: the stored hash starts with `scrypt$131072$8$1$` and equals an independent `node:crypto` scrypt computation over the NFKC-normalized password with the salt from the stored value. The test does not call the password hashing module for the expected value.
+- [x] Tests that hash with production parameters run sequentially, never in parallel with each other. Production parameters are not lowered.
+- [x] The minimal `admin:create` creates an Admin from a piped password, prints the id and email, and exits with `0`; it exits with `1` on invalid input or a taken email, and when standard input is a terminal. Ticket 03 later replaced the terminal refusal with hidden input and a confirmation, as planned.
+- [x] `npm test` and `npm run typecheck` pass.
+- [x] README and `.env.example` are updated.
 
 The dummy verification for unknown emails is checked in code review. Do not add response-time tests.
 

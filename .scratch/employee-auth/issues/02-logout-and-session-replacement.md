@@ -20,17 +20,17 @@ A signed-in Employee can sign out, which ends only the Session of that device. A
 
 ## Acceptance criteria
 
-- [ ] Logout answers `204` and clears the cookie with the same name and attributes as when it was set, checked in both `secure` modes.
-- [ ] After logout the old cookie answers `401` on `GET /auth/me`.
-- [ ] After logout on one device, a Session of the same Employee on another device still works.
-- [ ] Logout without a Session answers `401 {"error":"unauthorized"}`.
-- [ ] A successful login that carries a valid Session cookie deletes that Session: the old cookie answers `401` and the new one works.
-- [ ] A failed login with `400` (invalid body) that carries a valid Session cookie keeps that Session working.
-- [ ] A failed login with `401 invalid_credentials` that carries a valid Session cookie keeps that Session working.
-- [ ] A successful login keeps the Sessions of the same Employee on other devices.
-- [ ] A successful login deletes all expired Sessions (moved past seven days with the clock), including those of other Employees.
-- [ ] `npm test` and `npm run typecheck` pass.
-- [ ] README is updated.
+- [x] Logout answers `204` and clears the cookie with the same name and attributes as when it was set, checked in both `secure` modes.
+- [x] After logout the old cookie answers `401` on `GET /auth/me`.
+- [x] After logout on one device, a Session of the same Employee on another device still works.
+- [x] Logout without a Session answers `401 {"error":"unauthorized"}`.
+- [x] A successful login that carries a valid Session cookie deletes that Session: the old cookie answers `401` and the new one works.
+- [x] A failed login with `400` (invalid body) that carries a valid Session cookie keeps that Session working.
+- [x] A failed login with `401 invalid_credentials` that carries a valid Session cookie keeps that Session working.
+- [x] A successful login keeps the Sessions of the same Employee on other devices.
+- [x] A successful login deletes all expired Sessions (moved past seven days with the clock), including those of other Employees.
+- [x] `npm test` and `npm run typecheck` pass.
+- [x] README is updated.
 
 ## Testing seams
 
