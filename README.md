@@ -109,6 +109,7 @@ Error bodies:
 - `404 {"error":"not_found"}`: the Product does not exist.
 - `409 {"error":"email_taken"}`: another Employee already has this email, in any letter case.
 - `409 {"error":"sku_taken"}`: another Product already has this SKU, in any letter case.
+- `409 {"error":"stock_limit_exceeded","stockLevel":999999999.5}`: the Receipt would make the Stock Level greater than 1,000,000,000; `stockLevel` is the current Stock Level.
 - `413 {"error":"payload_too_large"}`: the JSON body is larger than the parser's limit (100 KB, the Express default).
 - `415 {"error":"unsupported_media_type"}`: the JSON body declares a charset that is not a UTF charset (for example `latin1`), or a `Content-Encoding` the server cannot decode.
 - `500 {"error":"internal_error"}`: an unexpected server error, for example a database failure. The response has no error message and no stack trace; the full error is written to the server log (standard error).
@@ -180,7 +181,7 @@ The Product representation:
 ```
 
 - `sku` is the SKU as it was entered, after trimming, in its original letter case.
-- `stockLevel` is the current Stock Level, a JSON number in the Product's Unit. A new Product has a Stock Level of 0. There are no Stock Movements yet, so every Stock Level is 0.
+- `stockLevel` is the current Stock Level, a JSON number in the Product's Unit: the Stock Level after the Product's latest Stock Movement ([ADR 0005](docs/adr/0005-stock-level-from-latest-stock-movement.md)). A new Product has a Stock Level of 0.
 - `createdAt` is ISO 8601 in UTC.
 
 A Product id in the path is a positive integer in decimal digits. Any other value (for example `abc`, `0`, `-1`, `1.5` or `01`) answers `404 {"error":"not_found"}`, like an id that does not exist. The Product endpoints ignore the query string.
@@ -225,6 +226,46 @@ Requires a Session; Admin and Worker. Answers `200` with the Product representat
 curl -i -b jar.txt http://localhost:3000/products/1
 ```
 
+### Stock Movements
+
+A Stock Movement is a Receipt or a Write-off of one Product. It is never changed or deleted; a mistake is corrected with an opposite Stock Movement. The Stock Movement representation:
+
+```json
+{"id":7,"productId":1,"type":"receipt","quantity":2.5,"stockLevelAfter":12.5,"note":null,"recordedAt":"2026-03-01T10:00:00.000Z","recordedBy":{"id":2,"name":"Will Worker"}}
+```
+
+- `type` is `receipt`.
+- `quantity` and `stockLevelAfter` (the Stock Level right after this Stock Movement) are JSON numbers in the Product's Unit.
+- `recordedBy` is the Employee of the Session that recorded it, with the Employee's current name. `recordedAt` is the server's time of recording, ISO 8601 in UTC. A request body cannot set either of them.
+
+**Quantity rules.** A quantity is a JSON number (a string such as `"5"` is refused), greater than 0 and at most 1,000,000. In `pcs` and `pack` it is a whole number; in `kg`, `g`, `l`, `ml` and `m` it has at most three decimal places. A quantity with more decimal places is refused, never rounded. Quantities are stored as integer thousandths, so sums are exact: `0.1` + `0.2` gives a Stock Level of `0.3` ([ADR 0004](docs/adr/0004-quantities-stored-as-integer-thousandths.md)).
+
+**Stock Level limit.** The Stock Level is never greater than 1,000,000,000. A Receipt that brings it to exactly 1,000,000,000 is accepted.
+
+#### `POST /products/:id/receipts`
+
+Requires a Session; Admin and Worker. Records a Receipt. Body: `{"quantity": 2.5, "note": "..."}`; `quantity` is required, no other fields.
+
+- Quantity: see the quantity rules above.
+- Note: optional, a string or `null`. Trimmed; an empty or whitespace-only note, `null` and a missing note all give `"note": null`. At most 500 characters, counted as Unicode code points after trimming.
+
+The checks run in this order, and the first failure answers:
+
+1. Session: `401 {"error":"unauthorized"}`.
+2. Product exists: `404 {"error":"not_found"}`, whatever the body.
+3. Body: `400 validation_error`, with each failing field in `details` (`"Unknown field"` for unknown ones, for example `recordedBy`, `recordedAt` or `stockLevelAfter`). A malformed JSON body, a missing body or a body that is not a JSON object answers `400` with `field` `body`.
+4. Limit: `409 {"error":"stock_limit_exceeded","stockLevel":...}` when the Receipt would make the Stock Level greater than 1,000,000,000.
+
+A refused Receipt changes nothing. Reading the Product with its current Unit, checking the quantity against that Unit, reading the current Stock Level, checking the limit and inserting the Stock Movement run in one SQLite transaction started with `BEGIN IMMEDIATE`, which takes the write lock before the first read (ADR 0005).
+
+On success: `201` with the Stock Movement representation.
+
+```sh
+curl -i -b jar.txt -X POST http://localhost:3000/products/1/receipts \
+  -H 'Content-Type: application/json' \
+  -d '{"quantity":2.5,"note":"from supplier"}'
+```
+
 ### `GET /health`
 
 Reports whether the server and its database respond. It runs `select 1` against the database.
@@ -248,7 +289,13 @@ src/
   employees/
     employees.ts    createEmployee (the single create function) and lookup by email
   products/
-    products.ts     create, find and list Products; validation and the Product representation
+    products.ts     create, find and list Products with their Stock Level; validation and the
+                    Product representation
+  stock/
+    quantity.ts     exact conversion of API quantities to integer thousandths and back; Unit
+                    decimal places and the quantity and Stock Level limits (ADR 0004)
+    stock.ts        records Receipts in a BEGIN IMMEDIATE transaction (ADR 0005); body
+                    validation and the Stock Movement representation
   sessions/
     sessions.ts     create, resolve and delete Sessions; delete expired Sessions
   cli/
@@ -256,13 +303,14 @@ src/
     read-password.ts reads the password: hidden terminal input or standard input
   db/
     client.ts       createDb(url), runMigrations(db) and hasPendingMigrations(db)
-    schema.ts       Drizzle table definitions: employees, sessions, products
+    schema.ts       Drizzle table definitions: employees, sessions, products, stock_movements
     migrate.ts      entry point for npm run db:migrate
   routes/
     health.ts       GET /health
     auth.ts         POST /auth/login, POST /auth/logout, GET /auth/me
     employees.ts    POST /employees
-    products.ts     POST /products, GET /products, GET /products/:id
+    products.ts     POST /products, GET /products, GET /products/:id,
+                    POST /products/:id/receipts
 drizzle/            generated SQL migrations, committed to git; meta/_journal.json
                     is the drizzle-kit index the migrator reads
 tests/              Vitest + Supertest tests

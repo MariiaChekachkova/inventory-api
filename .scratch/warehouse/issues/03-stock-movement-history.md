@@ -34,6 +34,6 @@ All checks go through the HTTP seam of the spec: Supertest against `createApp` w
 - [ ] A `before` that matches no Stock Movement (for example a very large id) returns the Stock Movements with a smaller id.
 - [ ] Stock Movements of another Product never appear.
 - [ ] A Product that does not exist, and a Product id `abc`, `0`, `-1` or `1.5`, answer `404 not_found`, also with invalid query parameters.
-- [ ] A Receipt refused with `409 stock_limit_exceeded` adds no item to the history: the number of items and the newest item are the same before and after it.
+- [ ] A Receipt refused with `400 validation_error` (for example `0.0001 kg`, `1.5 pcs` or an unknown field) or with `409 stock_limit_exceeded` adds no item to the history: the number of items and the newest item are the same before and after it.
 - [ ] With a Session, `PATCH`, `PUT` and `DELETE` on `/products/:id/movements/:movementId` and `DELETE /products/:id` answer `404`, and afterwards the history and `GET /products/:id` are unchanged.
 - [ ] `npm test` and `npm run typecheck` pass.

@@ -87,6 +87,37 @@ export async function loginAs(
   return { employee, cookie: cookieHeader(response) };
 }
 
+let skuCounter = 0;
+
+/** Creates a Product through `POST /products` and returns its representation. */
+export async function createProductViaApi(
+  ctx: TestContext,
+  cookie: string,
+  body: { name?: string; sku?: string; unit: string },
+): Promise<{ id: number; name: string; sku: string; unit: string; stockLevel: number }> {
+  skuCounter += 1;
+  const response = await request(ctx.app)
+    .post("/products")
+    .set("Cookie", cookie)
+    .send({ name: "Test Product", sku: `SKU-${skuCounter}`, ...body });
+  if (response.status !== 201) {
+    throw new Error(`createProductViaApi failed: ${response.status} ${JSON.stringify(response.body)}`);
+  }
+  return response.body;
+}
+
+/** Sends `POST /products/:id/receipts` with `body`, as the Employee of `cookie` (if any). */
+export function postReceipt(
+  ctx: TestContext,
+  cookie: string | undefined,
+  productId: number | string,
+  body: unknown,
+) {
+  const req = request(ctx.app).post(`/products/${productId}/receipts`);
+  if (cookie !== undefined) req.set("Cookie", cookie);
+  return req.send(body as object);
+}
+
 export interface ParsedCookie {
   name: string;
   value: string;

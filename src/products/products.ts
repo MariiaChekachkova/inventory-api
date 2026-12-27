@@ -2,6 +2,8 @@ import { asc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Database } from "../db/client.js";
 import { products, UNITS } from "../db/schema.js";
+import { fromThousandths } from "../stock/quantity.js";
+import { currentStockLevelThousandthsSql } from "../stock/stock.js";
 import {
   codePointLength,
   requiredString,
@@ -66,14 +68,24 @@ const productColumns = {
   createdAt: products.createdAt,
 };
 
+/** The Product columns and its current Stock Level in thousandths (ADR 0005). */
+const productWithStockColumns = {
+  ...productColumns,
+  stockLevelThousandths: currentStockLevelThousandthsSql(),
+};
+
 type ProductRow = Omit<Product, "stockLevel">;
 
-/**
- * There are no Stock Movements yet, so every Stock Level is 0.
- * Later it is the Stock Level after the latest Stock Movement (ADR 0005).
- */
-function withStockLevel(row: ProductRow): Product {
+/** A new Product has no Stock Movements, so its Stock Level is 0. */
+function withZeroStockLevel(row: ProductRow): Product {
   return { ...row, stockLevel: 0 };
+}
+
+function withStockLevel({
+  stockLevelThousandths,
+  ...row
+}: ProductRow & { stockLevelThousandths: number }): Product {
+  return { ...row, stockLevel: fromThousandths(stockLevelThousandths) };
 }
 
 /** Validates and normalizes the input and inserts the Product. */
@@ -94,7 +106,7 @@ export function createProduct(
       .values({ name, sku, skuKey: skuKey(sku), unit, createdAt: clock() })
       .returning(productColumns)
       .get();
-    return { ok: true, product: withStockLevel(row) };
+    return { ok: true, product: withZeroStockLevel(row) };
   } catch (error) {
     // The unique index on `sku_key` is the only unique constraint an insert can break.
     if (isUniqueViolation(error)) return { ok: false, error: "sku_taken" };
@@ -103,14 +115,18 @@ export function createProduct(
 }
 
 export function findProduct(db: Database, id: number): Product | undefined {
-  const row = db.select(productColumns).from(products).where(eq(products.id, id)).get();
+  const row = db
+    .select(productWithStockColumns)
+    .from(products)
+    .where(eq(products.id, id))
+    .get();
   return row && withStockLevel(row);
 }
 
 /** All Products, sorted by name (case-insensitive for ASCII letters), then SKU key, then id. */
 export function listProducts(db: Database): Product[] {
   return db
-    .select(productColumns)
+    .select(productWithStockColumns)
     .from(products)
     .orderBy(sql`${products.name} collate nocase`, asc(products.skuKey), asc(products.id))
     .all()

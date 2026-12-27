@@ -1,7 +1,14 @@
 import express, { Router } from "express";
+import { currentEmployee } from "../auth/middleware.js";
 import { requireRole } from "../auth/require-role.js";
 import type { Database } from "../db/client.js";
-import { createProduct, findProduct, listProducts, toRepresentation } from "../products/products.js";
+import {
+  createProduct,
+  findProduct,
+  listProducts,
+  toRepresentation,
+} from "../products/products.js";
+import { recordReceipt, toStockMovementRepresentation } from "../stock/stock.js";
 import { validationErrorBody } from "../validation.js";
 
 export interface ProductsRouterDeps {
@@ -52,6 +59,38 @@ export function productsRouter({ db, clock }: ProductsRouterDeps): Router {
       return;
     }
     res.json(toRepresentation(product));
+  });
+
+  // The Product is looked up before the JSON parser runs, so a missing Product answers `404`
+  // even with a malformed body. `recordReceipt` reads the Product again, with its current Unit,
+  // inside its transaction.
+  router.post("/products/:id/receipts", (req, res, next) => {
+    const id = parseProductId(req.params.id);
+    const product = id === undefined ? undefined : findProduct(db, id);
+    if (!product) {
+      res.status(404).json({ error: "not_found" });
+      return;
+    }
+    res.locals.productId = product.id;
+    next();
+  }, express.json(), (req, res) => {
+    const result = recordReceipt(db, {
+      productId: res.locals.productId as number,
+      employee: currentEmployee(req),
+      input: req.body,
+      clock,
+    });
+    if (!result.ok) {
+      if (result.error === "not_found") {
+        res.status(404).json({ error: "not_found" });
+      } else if (result.error === "stock_limit_exceeded") {
+        res.status(409).json({ error: "stock_limit_exceeded", stockLevel: result.stockLevel });
+      } else {
+        res.status(400).json(validationErrorBody(result.details));
+      }
+      return;
+    }
+    res.status(201).json(toStockMovementRepresentation(result.stockMovement));
   });
 
   return router;
