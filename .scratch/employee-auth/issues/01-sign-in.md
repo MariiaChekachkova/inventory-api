@@ -1,6 +1,6 @@
 # 01: Employee sign-in, current Employee and protection by default
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Spec:** `.scratch/employee-auth/spec.md`
 
