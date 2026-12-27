@@ -1,6 +1,6 @@
 # 03: Finish the admin:create CLI
 
-**Status:** done
+Status: done
 
 **Spec:** `.scratch/employee-auth/spec.md`
 

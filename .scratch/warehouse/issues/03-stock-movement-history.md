@@ -1,6 +1,6 @@
 # 03: Stock Movement history with cursor paging
 
-**Status:** done
+Status: done
 
 **Spec:** `.scratch/warehouse/spec.md`
 
@@ -23,17 +23,17 @@ An Admin or a Worker reads the history of Stock Movements of one Product, newest
 
 All checks go through the HTTP seam of the spec: Supertest against `createApp` with `createTestContext()`, the test clock and `loginAs(ctx, role)`. Products and Stock Movements are created only through the API.
 
-- [ ] Without a Session, `GET /products/:id/movements` answers `401`.
-- [ ] An Admin and a Worker each get `200`. A Product with no Stock Movements answers `{"items":[],"nextCursor":null}`.
-- [ ] Items are newest first (id descending), and each has every field of the Stock Movement representation with the values recorded.
-- [ ] The `stockLevelAfter` of each item equals the next older item's `stockLevelAfter` plus its quantity (Receipts only in this ticket; ticket 04 adds Write-offs).
-- [ ] Without `limit`, at most 50 items are returned. `limit=200` passes.
-- [ ] `limit` of `0`, `201`, `abc` and `1.5`, a repeated `limit`, `before` of `0` and `abc`, and an unknown parameter each answer `400 validation_error` with the parameter name as `field`.
-- [ ] Following `nextCursor` as `before` returns every Stock Movement exactly once; the last page has `nextCursor` `null`. When exactly `limit` Stock Movements exist, one request returns them all with `nextCursor` `null`.
-- [ ] Stock Movements recorded while paging do not appear on later pages and do not shift them.
-- [ ] A `before` that matches no Stock Movement (for example a very large id) returns the Stock Movements with a smaller id.
-- [ ] Stock Movements of another Product never appear.
-- [ ] A Product that does not exist, and a Product id `abc`, `0`, `-1` or `1.5`, answer `404 not_found`, also with invalid query parameters.
-- [ ] A Receipt refused with `400 validation_error` (for example `0.0001 kg`, `1.5 pcs` or an unknown field) or with `409 stock_limit_exceeded` adds no item to the history: the number of items and the newest item are the same before and after it.
-- [ ] With a Session, `PATCH`, `PUT` and `DELETE` on `/products/:id/movements/:movementId` and `DELETE /products/:id` answer `404`, and afterwards the history and `GET /products/:id` are unchanged.
-- [ ] `npm test` and `npm run typecheck` pass.
+- [x] Without a Session, `GET /products/:id/movements` answers `401`.
+- [x] An Admin and a Worker each get `200`. A Product with no Stock Movements answers `{"items":[],"nextCursor":null}`.
+- [x] Items are newest first (id descending), and each has every field of the Stock Movement representation with the values recorded.
+- [x] The `stockLevelAfter` of each item equals the next older item's `stockLevelAfter` plus its quantity (Receipts only in this ticket; ticket 04 adds Write-offs).
+- [x] Without `limit`, at most 50 items are returned. `limit=200` passes.
+- [x] `limit` of `0`, `201`, `abc` and `1.5`, a repeated `limit`, `before` of `0` and `abc`, and an unknown parameter each answer `400 validation_error` with the parameter name as `field`.
+- [x] Following `nextCursor` as `before` returns every Stock Movement exactly once; the last page has `nextCursor` `null`. When exactly `limit` Stock Movements exist, one request returns them all with `nextCursor` `null`.
+- [x] Stock Movements recorded while paging do not appear on later pages and do not shift them.
+- [x] A `before` that matches no Stock Movement (for example a very large id) returns the Stock Movements with a smaller id.
+- [x] Stock Movements of another Product never appear.
+- [x] A Product that does not exist, and a Product id `abc`, `0`, `-1` or `1.5`, answer `404 not_found`, also with invalid query parameters.
+- [x] A Receipt refused with `400 validation_error` (for example `0.0001 kg`, `1.5 pcs` or an unknown field) or with `409 stock_limit_exceeded` adds no item to the history: the number of items and the newest item are the same before and after it.
+- [x] With a Session, `PATCH`, `PUT` and `DELETE` on `/products/:id/movements/:movementId` and `DELETE /products/:id` answer `404`, and afterwards the history and `GET /products/:id` are unchanged.
+- [x] `npm test` and `npm run typecheck` pass.

@@ -1,6 +1,6 @@
 # 04: Admin creates Employees
 
-**Status:** done
+Status: done
 
 **Spec:** `.scratch/employee-auth/spec.md`
 

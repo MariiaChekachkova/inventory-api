@@ -13,7 +13,7 @@ The kind of access an Employee has. There are two Roles: Admin and Worker.
 _Avoid_: Permission level, group
 
 **Admin**:
-An Employee with the Admin Role. Only an Admin can create other Employees and create or change Products.
+An Employee with the Admin Role. In the API, only an Admin can create other Employees (Admins or Workers) and create or change Products. An Operator can also create an Admin, but only from the command line, outside the API.
 _Avoid_: Administrator, manager, superuser
 
 **Worker**:
@@ -25,7 +25,7 @@ The period in which one Employee is signed in on one device, from login until lo
 _Avoid_: Login (as a noun), token
 
 **Operator**:
-The person who runs the server and creates Admins from the command line, outside the API. Operator is not a Role.
+The person who runs the server and creates Admins from the command line, outside the API. The command line creates only Admins; Workers are created by an Admin through the API. Operator is not a Role, and an Operator needs no Employee account.
 _Avoid_: Sysadmin, root user
 
 ## Products and stock

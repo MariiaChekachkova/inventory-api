@@ -1,6 +1,6 @@
 # 01: Create and read Products
 
-**Status:** done
+Status: done
 
 **Spec:** `.scratch/warehouse/spec.md`
 
@@ -28,18 +28,18 @@ An Admin creates Products with a name, a SKU and a Unit. Every signed-in Employe
 
 All checks go through the HTTP seam of the spec: Supertest against `createApp` with `createTestContext()`, the test clock and `loginAs(ctx, role)`. Products are created only through `POST /products`.
 
-- [ ] Without a Session, `POST /products`, `GET /products` and `GET /products/:id` answer `401 {"error":"unauthorized"}`.
-- [ ] An Admin's `POST /products` answers `201` with the Product representation: `stockLevel` 0 and `createdAt` equal to the test clock's time in ISO 8601 UTC.
-- [ ] Name and SKU are trimmed. The SKU keeps the letter case it was entered in (`Sug-1` is returned as `Sug-1`) in the `201` response, in `GET /products/:id` and in `GET /products`.
-- [ ] Each Unit in the list (`pcs`, `kg`, `g`, `l`, `ml`, `m`, `pack`) is accepted. An unknown Unit and a Unit in another letter case (`KG`) answer `400 validation_error` with `field` `unit`.
-- [ ] Missing fields, wrong types and unknown fields answer `400 validation_error`, with each failing field in `details` (`"Unknown field"` for unknown ones).
-- [ ] Length limits are counted in code points after trimming: a name of 200 passes and 201 fails, a SKU of 64 passes and 65 fails, also with non-ASCII text. An empty or whitespace-only name or SKU fails.
-- [ ] A SKU that another Product has in another letter case answers `409 {"error":"sku_taken"}`, also for a non-ASCII SKU (for example Cyrillic `АБВ-1` and `абв-1`).
-- [ ] Two Products may have the same name.
-- [ ] Two concurrent `POST /products` with the same SKU give one `201` and one `409 sku_taken`, and `GET /products` contains only one of them.
-- [ ] A Worker's `POST /products` answers `403 {"error":"forbidden"}`, also with an invalid body or a malformed JSON body. An anonymous malformed JSON body answers `401`; an Admin's answers `400 validation_error` with `field` `body`.
-- [ ] `GET /products` answers `200` with all Products for an Admin and for a Worker, sorted `apple` before `Banana` before `cherry`, and Products with the same name by SKU. An empty database answers `[]`.
-- [ ] `GET /products/:id` answers `200` with the Product for an Admin and for a Worker.
-- [ ] `GET /products/:id` answers `404 {"error":"not_found"}` for an id that does not exist and for `abc`, `0`, `-1` and `1.5`.
-- [ ] `GET /products?x=1` and `GET /products/:id?x=1` answer `200`.
-- [ ] `npm test` and `npm run typecheck` pass.
+- [x] Without a Session, `POST /products`, `GET /products` and `GET /products/:id` answer `401 {"error":"unauthorized"}`.
+- [x] An Admin's `POST /products` answers `201` with the Product representation: `stockLevel` 0 and `createdAt` equal to the test clock's time in ISO 8601 UTC.
+- [x] Name and SKU are trimmed. The SKU keeps the letter case it was entered in (`Sug-1` is returned as `Sug-1`) in the `201` response, in `GET /products/:id` and in `GET /products`.
+- [x] Each Unit in the list (`pcs`, `kg`, `g`, `l`, `ml`, `m`, `pack`) is accepted. An unknown Unit and a Unit in another letter case (`KG`) answer `400 validation_error` with `field` `unit`.
+- [x] Missing fields, wrong types and unknown fields answer `400 validation_error`, with each failing field in `details` (`"Unknown field"` for unknown ones).
+- [x] Length limits are counted in code points after trimming: a name of 200 passes and 201 fails, a SKU of 64 passes and 65 fails, also with non-ASCII text. An empty or whitespace-only name or SKU fails.
+- [x] A SKU that another Product has in another letter case answers `409 {"error":"sku_taken"}`, also for a non-ASCII SKU (for example Cyrillic `АБВ-1` and `абв-1`).
+- [x] Two Products may have the same name.
+- [x] Two concurrent `POST /products` with the same SKU give one `201` and one `409 sku_taken`, and `GET /products` contains only one of them.
+- [x] A Worker's `POST /products` answers `403 {"error":"forbidden"}`, also with an invalid body or a malformed JSON body. An anonymous malformed JSON body answers `401`; an Admin's answers `400 validation_error` with `field` `body`.
+- [x] `GET /products` answers `200` with all Products for an Admin and for a Worker, sorted `apple` before `Banana` before `cherry`, and Products with the same name by SKU. An empty database answers `[]`.
+- [x] `GET /products/:id` answers `200` with the Product for an Admin and for a Worker.
+- [x] `GET /products/:id` answers `404 {"error":"not_found"}` for an id that does not exist and for `abc`, `0`, `-1` and `1.5`.
+- [x] `GET /products?x=1` and `GET /products/:id?x=1` answer `200`.
+- [x] `npm test` and `npm run typecheck` pass.

@@ -1,6 +1,6 @@
 # 05: Edit Products
 
-**Status:** done
+Status: done
 
 **Spec:** `.scratch/warehouse/spec.md`
 
@@ -22,18 +22,18 @@ An Admin changes a Product's name, SKU or Unit. The Unit can change only while t
 
 All checks go through the HTTP seam of the spec: Supertest against `createApp` with `createTestContext()` and `loginAs(ctx, role)`. Products and Stock Movements are created only through the API.
 
-- [ ] Without a Session, `PATCH /products/:id` answers `401`.
-- [ ] A Worker gets `403`, also with an invalid body, a malformed JSON body or a Product id that does not exist.
-- [ ] An Admin changes the name, the SKU and the Unit one at a time and all at once: `200` with the updated representation, and `GET /products/:id` shows the change. Name and SKU are trimmed, with the same length rules as creation.
-- [ ] An empty body answers `400 validation_error` with `field` `body`. Unknown fields, wrong types, an unknown Unit and too long or empty values answer `400` with the field names.
-- [ ] Another Product's SKU, in any letter case, answers `409 sku_taken`.
-- [ ] The Product's own SKU in another letter case answers `200` with the new spelling. Afterwards `POST /products` with the old spelling still answers `409 sku_taken`.
-- [ ] A Unit change for a Product without Stock Movements answers `200`.
-- [ ] After a Receipt, a Unit change answers `409 {"error":"unit_locked"}`, and `GET /products/:id` still shows the old Unit.
-- [ ] After a Receipt, a body with the current Unit (alone or with a new name) answers `200`.
-- [ ] A body that takes another Product's SKU and changes the Unit of a Product with Stock Movements answers `409 sku_taken`.
-- [ ] A refused edit with several fields (for example a new name with a locked Unit change, or a new name with a taken SKU) changes none of them: `GET /products/:id` shows the Product as before.
-- [ ] A Product that does not exist, and a Product id `abc`, `0`, `-1` or `1.5`, answer `404 not_found` for an Admin, also with an invalid body.
-- [ ] Renaming a Product and changing its SKU do not change its history: `GET /products/:id/movements` returns the same items before and after the `PATCH`.
-- [ ] Code review: a Unit change checks for Stock Movements and updates the Product in one `BEGIN IMMEDIATE` transaction with no asynchronous step inside it.
-- [ ] `npm test` and `npm run typecheck` pass.
+- [x] Without a Session, `PATCH /products/:id` answers `401`.
+- [x] A Worker gets `403`, also with an invalid body, a malformed JSON body or a Product id that does not exist.
+- [x] An Admin changes the name, the SKU and the Unit one at a time and all at once: `200` with the updated representation, and `GET /products/:id` shows the change. Name and SKU are trimmed, with the same length rules as creation.
+- [x] An empty body answers `400 validation_error` with `field` `body`. Unknown fields, wrong types, an unknown Unit and too long or empty values answer `400` with the field names.
+- [x] Another Product's SKU, in any letter case, answers `409 sku_taken`.
+- [x] The Product's own SKU in another letter case answers `200` with the new spelling. Afterwards `POST /products` with the old spelling still answers `409 sku_taken`.
+- [x] A Unit change for a Product without Stock Movements answers `200`.
+- [x] After a Receipt, a Unit change answers `409 {"error":"unit_locked"}`, and `GET /products/:id` still shows the old Unit.
+- [x] After a Receipt, a body with the current Unit (alone or with a new name) answers `200`.
+- [x] A body that takes another Product's SKU and changes the Unit of a Product with Stock Movements answers `409 sku_taken`.
+- [x] A refused edit with several fields (for example a new name with a locked Unit change, or a new name with a taken SKU) changes none of them: `GET /products/:id` shows the Product as before.
+- [x] A Product that does not exist, and a Product id `abc`, `0`, `-1` or `1.5`, answer `404 not_found` for an Admin, also with an invalid body.
+- [x] Renaming a Product and changing its SKU do not change its history: `GET /products/:id/movements` returns the same items before and after the `PATCH`.
+- [x] Code review: a Unit change checks for Stock Movements and updates the Product in one `BEGIN IMMEDIATE` transaction with no asynchronous step inside it.
+- [x] `npm test` and `npm run typecheck` pass.

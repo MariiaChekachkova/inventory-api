@@ -1,6 +1,6 @@
 # 02: Record Receipts
 
-**Status:** done
+Status: done
 
 **Spec:** `.scratch/warehouse/spec.md`
 
@@ -25,16 +25,16 @@ An Admin or a Worker records a Receipt of a quantity of a Product. The Stock Lev
 
 All checks go through the HTTP seam of the spec: Supertest against `createApp` with `createTestContext()`, the test clock and `loginAs(ctx, role)`. Products and Receipts are created only through the API.
 
-- [ ] Without a Session, `POST /products/:id/receipts` answers `401`.
-- [ ] An Admin and a Worker each record a Receipt: `201` with the Stock Movement representation, `type` `receipt`, `quantity` as sent, `recordedBy` the signed-in Employee's id and name, and `recordedAt` the test clock's time in ISO 8601 UTC.
-- [ ] `stockLevelAfter` is the previous Stock Level plus the quantity, and `GET /products/:id` and `GET /products` then show that Stock Level.
-- [ ] Two Receipts of `0.1 kg` and `0.2 kg` give a `stockLevelAfter` and a Stock Level of exactly `0.3`.
-- [ ] `0.001 kg` and `3 pcs` pass. `0.0001 kg`, `0.2501 kg`, `1.5 pcs` and `0.5 pack` answer `400 validation_error` with `field` `quantity`; no Stock Movement is recorded and the Stock Level is unchanged.
-- [ ] A quantity of 0, a negative quantity, a string such as `"5"` and a missing quantity answer `400`. Exactly 1,000,000 passes; `1000000.001 kg` answers `400`.
-- [ ] The note is trimmed. An empty or whitespace-only note, `"note": null` and a missing note all give `"note": null`. A number as note answers `400`. 500 code points pass and 501 fail, also with Cyrillic and emoji.
-- [ ] A body with `recordedBy`, `recordedAt`, `stockLevelAfter` or any other unknown field answers `400 validation_error` with `"Unknown field"`.
-- [ ] A Product that does not exist, and a Product id `abc`, `0`, `-1` or `1.5`, answer `404 not_found`, also with an invalid or malformed JSON body. An anonymous malformed JSON body answers `401`.
-- [ ] 1000 Receipts of 1,000,000 pcs all answer `201`, and the last one has `stockLevelAfter` 1000000000. One more Receipt of 1 pcs answers `409 {"error":"stock_limit_exceeded","stockLevel":1000000000}`, and `GET /products/:id` still shows 1000000000. (If this test is too slow, discuss it with the user; do not replace it with direct database writes without agreement.)
-- [ ] When the test closes its in-memory database, a Receipt request with a valid Session answers `500 {"error":"internal_error"}` without an error message or stack trace.
-- [ ] Code review: the Receipt runs in one `BEGIN IMMEDIATE` transaction with no asynchronous step inside it; the Stock Movement id uses `AUTOINCREMENT`; the `(product_id, id)` index exists; the quantity conversion does not round.
-- [ ] `npm test` and `npm run typecheck` pass.
+- [x] Without a Session, `POST /products/:id/receipts` answers `401`.
+- [x] An Admin and a Worker each record a Receipt: `201` with the Stock Movement representation, `type` `receipt`, `quantity` as sent, `recordedBy` the signed-in Employee's id and name, and `recordedAt` the test clock's time in ISO 8601 UTC.
+- [x] `stockLevelAfter` is the previous Stock Level plus the quantity, and `GET /products/:id` and `GET /products` then show that Stock Level.
+- [x] Two Receipts of `0.1 kg` and `0.2 kg` give a `stockLevelAfter` and a Stock Level of exactly `0.3`.
+- [x] `0.001 kg` and `3 pcs` pass. `0.0001 kg`, `0.2501 kg`, `1.5 pcs` and `0.5 pack` answer `400 validation_error` with `field` `quantity`; no Stock Movement is recorded and the Stock Level is unchanged.
+- [x] A quantity of 0, a negative quantity, a string such as `"5"` and a missing quantity answer `400`. Exactly 1,000,000 passes; `1000000.001 kg` answers `400`.
+- [x] The note is trimmed. An empty or whitespace-only note, `"note": null` and a missing note all give `"note": null`. A number as note answers `400`. 500 code points pass and 501 fail, also with Cyrillic and emoji.
+- [x] A body with `recordedBy`, `recordedAt`, `stockLevelAfter` or any other unknown field answers `400 validation_error` with `"Unknown field"`.
+- [x] A Product that does not exist, and a Product id `abc`, `0`, `-1` or `1.5`, answer `404 not_found`, also with an invalid or malformed JSON body. An anonymous malformed JSON body answers `401`.
+- [x] 1000 Receipts of 1,000,000 pcs all answer `201`, and the last one has `stockLevelAfter` 1000000000. One more Receipt of 1 pcs answers `409 {"error":"stock_limit_exceeded","stockLevel":1000000000}`, and `GET /products/:id` still shows 1000000000. (If this test is too slow, discuss it with the user; do not replace it with direct database writes without agreement.)
+- [x] When the test closes its in-memory database, a Receipt request with a valid Session answers `500 {"error":"internal_error"}` without an error message or stack trace.
+- [x] Code review: the Receipt runs in one `BEGIN IMMEDIATE` transaction with no asynchronous step inside it; the Stock Movement id uses `AUTOINCREMENT`; the `(product_id, id)` index exists; the quantity conversion does not round.
+- [x] `npm test` and `npm run typecheck` pass.

@@ -1,6 +1,6 @@
 # 01: Employee sign-in, current Employee and protection by default
 
-**Status:** done
+Status: done
 
 **Spec:** `.scratch/employee-auth/spec.md`
 
@@ -31,6 +31,8 @@ Not in this ticket: logout and Session replacement (02), the finished CLI (03), 
 
 ## Acceptance criteria
 
+Criteria without a label are checked through the API. Labels mark the others: **Code review** is checked by reading the code or the test setup; **Internal test** is checked by an automated test outside the HTTP API (a module, the database or the config); **CLI test** is checked by running the CLI as a separate process; **Checks** are the project's commands.
+
 - [x] `GET /health` answers `200` without a Session.
 - [x] Without a Session, `GET /auth/me` and any unknown path answer `401 {"error":"unauthorized"}`; with a valid Session an unknown path answers `404`.
 - [x] A correct login answers `204` and sets the cookie with the expected name and attributes, checked in both `secure` modes.
@@ -41,17 +43,17 @@ Not in this ticket: logout and Session replacement (02), the finished CLI (03), 
 - [x] Invalid login bodies (missing fields, empty strings, non-strings, extra fields, non-JSON body) answer `400` with `validation_error` and `details`.
 - [x] A malformed JSON login body answers `400 validation_error`.
 - [x] `GET /auth/me` answers `200` with `{id, email, name, role, createdAt}` and no password data.
-- [x] A Session works just before seven days after login and answers `401` at seven days (using the clock); use does not extend it; the expired Session row is deleted when it is presented.
+- [x] A Session works just before seven days after login and answers `401` at seven days (using the clock); use does not extend it; the expired Session row is deleted when it is presented (**Internal test:** the test reads the Session table).
 - [x] Two logins of the same Employee give two Sessions that both work.
-- [x] The Role is read from the database on every request: after a test changes an Employee's Role directly in the test database, `GET /auth/me` with the same Session shows the new Role. No endpoint for changing a Role is added.
-- [x] `GET /auth/me` changes no business data; its only write is deleting an expired Session it resolves.
-- [x] The cookie `Expires` equals the Session's expiry time.
-- [x] `loadConfig` defaults `SESSION_COOKIE_SECURE` to `true`, accepts `true` and `false`, and rejects other values.
-- [x] The production hashing parameters test passes: the stored hash starts with `scrypt$131072$8$1$` and equals an independent `node:crypto` scrypt computation over the NFKC-normalized password with the salt from the stored value. The test does not call the password hashing module for the expected value.
-- [x] Tests that hash with production parameters run sequentially, never in parallel with each other. Production parameters are not lowered.
-- [x] The minimal `admin:create` creates an Admin from a piped password, prints the id and email, and exits with `0`; it exits with `1` on invalid input or a taken email, and when standard input is a terminal. Ticket 03 later replaced the terminal refusal with hidden input and a confirmation, as planned.
-- [x] `npm test` and `npm run typecheck` pass.
-- [x] README and `.env.example` are updated.
+- [x] **Internal test** (setup in the database, result through the API): The Role is read from the database on every request: after a test changes an Employee's Role directly in the test database, `GET /auth/me` with the same Session shows the new Role. No endpoint for changing a Role is added.
+- [x] **Internal test:** `GET /auth/me` changes no business data; its only write is deleting an expired Session it resolves.
+- [x] **Internal test:** The cookie `Expires` equals the Session's expiry time.
+- [x] **Internal test:** `loadConfig` defaults `SESSION_COOKIE_SECURE` to `true`, accepts `true` and `false`, and rejects other values.
+- [x] **Internal test:** The production hashing parameters test passes: the stored hash starts with `scrypt$131072$8$1$` and equals an independent `node:crypto` scrypt computation over the NFKC-normalized password with the salt from the stored value. The test does not call the password hashing module for the expected value.
+- [x] **Code review:** Tests that hash with production parameters run sequentially, never in parallel with each other. Production parameters are not lowered.
+- [x] **CLI test** (checked by hand in this ticket, see the manual check below; ticket 03 added the CLI process tests): The minimal `admin:create` creates an Admin from a piped password, prints the id and email, and exits with `0`; it exits with `1` on invalid input or a taken email, and when standard input is a terminal. Ticket 03 later replaced the terminal refusal with hidden input and a confirmation, as planned.
+- [x] **Checks:** `npm test` and `npm run typecheck` pass.
+- [x] **Code review:** README and `.env.example` are updated.
 
 The dummy verification for unknown emails is checked in code review. Do not add response-time tests.
 
