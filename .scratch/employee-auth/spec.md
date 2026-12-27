@@ -223,5 +223,5 @@ Manual, because no agreed seam covers them:
 
 ### Other notes
 
-- The time of one production hash (expected about 100–300 ms) has not been measured yet. Measure it during implementation and note it in the ticket.
+- The time of one production hash (expected about 100–300 ms) was measured during ticket 01: about 235 ms (six runs: 232–245 ms) on an Apple M5 Pro with Node.js 24.21.0, on 2026-12-27. See the implementation notes in `issues/01-sign-in.md`.
 - Testing over HTTP locally needs `SESSION_COOKIE_SECURE=false`, because clients may not send a `Secure` cookie over plain HTTP.
