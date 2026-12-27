@@ -1,6 +1,6 @@
 # 01: Create and read Products
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Spec:** `.scratch/warehouse/spec.md`
 
