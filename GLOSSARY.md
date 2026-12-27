@@ -13,11 +13,11 @@ The kind of access an Employee has. There are two Roles: Admin and Worker.
 _Avoid_: Permission level, group
 
 **Admin**:
-An Employee with the Admin Role. Only an Admin can create other Employees.
+An Employee with the Admin Role. Only an Admin can create other Employees and create or change Products.
 _Avoid_: Administrator, manager, superuser
 
 **Worker**:
-An Employee with the Worker Role. What a Worker may do with the warehouse is decided with the warehouse feature.
+An Employee with the Worker Role. A Worker records Stock Movements and sees Stock Levels, but cannot create or change Products.
 _Avoid_: Staff member
 
 **Session**:
@@ -27,3 +27,33 @@ _Avoid_: Login (as a noun), token
 **Operator**:
 The person who runs the server and creates Admins from the command line, outside the API. Operator is not a Role.
 _Avoid_: Sysadmin, root user
+
+## Products and stock
+
+**Product**:
+A kind of goods the warehouse keeps, identified by its SKU and counted in one Unit. A Product is never deleted.
+_Avoid_: Item, article, goods (for one Product)
+
+**SKU**:
+The code that identifies one Product. No two Products have the same SKU, in any letter case.
+_Avoid_: Article number, code, artikul
+
+**Unit**:
+The unit in which a Product is counted, from a fixed list: pcs, kg, g, l, ml, m, pack. Quantities in pcs and pack are whole numbers; quantities in the other Units may have up to three decimal places.
+_Avoid_: Measure, UoM
+
+**Stock Movement**:
+A recorded change of one Product's quantity in the warehouse: a Receipt or a Write-off. It has a quantity greater than zero and at most 1,000,000, the time it was recorded and the Employee who recorded it, and it is never changed or deleted.
+_Avoid_: Transaction, operation, entry
+
+**Receipt**:
+A Stock Movement that brings a quantity of a Product into the warehouse.
+_Avoid_: Arrival, delivery, incoming
+
+**Write-off**:
+A Stock Movement that takes a quantity of a Product out of the warehouse. A Write-off can never take more than the current Stock Level.
+_Avoid_: Withdrawal, outgoing, consumption
+
+**Stock Level**:
+The quantity of a Product in the warehouse now: all its Receipts minus all its Write-offs. It is zero for a new Product, changes only through Stock Movements, and is never negative or above 1,000,000,000.
+_Avoid_: Inventory, balance, remainder, stock (alone)
