@@ -1,6 +1,6 @@
 # 02: Logout and Session replacement on login
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Spec:** `.scratch/employee-auth/spec.md`
 
