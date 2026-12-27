@@ -8,7 +8,12 @@ import {
   listProducts,
   toRepresentation,
 } from "../products/products.js";
-import { recordReceipt, toStockMovementRepresentation } from "../stock/stock.js";
+import {
+  parseStockMovementPageQuery,
+  readStockMovementPage,
+  recordReceipt,
+  toStockMovementRepresentation,
+} from "../stock/stock.js";
 import { validationErrorBody } from "../validation.js";
 
 export interface ProductsRouterDeps {
@@ -29,7 +34,8 @@ function parseProductId(value: string): number | undefined {
 /**
  * The warehouse endpoints. Protected: mounted after the authentication middleware.
  * Order of checks: Session (`401`, the middleware), Role (`403`), Product exists (`404`),
- * body (`400`), business rules (`409`). Query strings are ignored.
+ * body or query (`400`), business rules (`409`). Only `GET /products/:id/movements` reads its
+ * query string; the other routes ignore it.
  */
 export function productsRouter({ db, clock }: ProductsRouterDeps): Router {
   const router = Router();
@@ -91,6 +97,25 @@ export function productsRouter({ db, clock }: ProductsRouterDeps): Router {
       return;
     }
     res.status(201).json(toStockMovementRepresentation(result.stockMovement));
+  });
+
+  router.get("/products/:id/movements", (req, res) => {
+    const id = parseProductId(req.params.id);
+    const product = id === undefined ? undefined : findProduct(db, id);
+    if (!product) {
+      res.status(404).json({ error: "not_found" });
+      return;
+    }
+    const query = parseStockMovementPageQuery(req.query);
+    if (!query.ok) {
+      res.status(400).json(validationErrorBody(query.details));
+      return;
+    }
+    const page = readStockMovementPage(db, { productId: product.id, ...query.query });
+    res.json({
+      items: page.items.map(toStockMovementRepresentation),
+      nextCursor: page.nextCursor,
+    });
   });
 
   return router;

@@ -1,5 +1,8 @@
+import { once } from "node:events";
+import { Agent } from "node:http";
 import type { Express } from "express";
 import request from "supertest";
+import { expect } from "vitest";
 import { createApp } from "../src/app.js";
 import type { HashParams } from "../src/auth/password.js";
 import { createDb, runMigrations, type Database } from "../src/db/client.js";
@@ -116,6 +119,49 @@ export function postReceipt(
   const req = request(ctx.app).post(`/products/${productId}/receipts`);
   if (cookie !== undefined) req.set("Cookie", cookie);
   return req.send(body as object);
+}
+
+/** A client that sends every request over one kept-alive TCP connection to one server. */
+export interface OneConnectionClient {
+  postReceipt(cookie: string, productId: number, body: unknown): request.Test;
+  get(cookie: string, path: string): request.Test;
+}
+
+/**
+ * Runs `fn` with one listening HTTP server for `ctx.app` and one keep-alive agent with a single
+ * socket. A long series of requests then reuses one TCP connection, instead of opening a new
+ * server and connection per request and leaving thousands of sockets in TIME_WAIT, which can
+ * exhaust the local ports when the suite runs several times in a row (`EADDRNOTAVAIL`).
+ * Checks that exactly one connection was used. Closes the agent and the server even when `fn`
+ * throws.
+ */
+export async function withOneConnection(
+  ctx: TestContext,
+  fn: (client: OneConnectionClient) => Promise<void>,
+) {
+  const server = ctx.app.listen(0, "127.0.0.1");
+  const agent = new Agent({ keepAlive: true, maxSockets: 1 });
+  let connections = 0;
+  server.on("connection", () => {
+    connections += 1;
+  });
+  try {
+    await once(server, "listening");
+    await fn({
+      postReceipt: (cookie, productId, body) =>
+        request(server)
+          .post(`/products/${productId}/receipts`)
+          .agent(agent)
+          .set("Cookie", cookie)
+          .send(body as object),
+      get: (cookie, path) => request(server).get(path).agent(agent).set("Cookie", cookie),
+    });
+    expect(connections).toBe(1);
+  } finally {
+    agent.destroy();
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  }
 }
 
 export interface ParsedCookie {

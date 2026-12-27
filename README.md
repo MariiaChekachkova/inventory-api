@@ -1,6 +1,6 @@
 # inventory-api
 
-Inventory API for a small shop. It has Employee sign-in with database Sessions, creation of Employees by an Admin, a list of Products with their Stock Levels, and a health check. Every endpoint except `GET /health` and `POST /auth/login` requires a signed-in Employee.
+Inventory API for a small shop. It has Employee sign-in with database Sessions, creation of Employees by an Admin, Products with their current Stock Levels (an Admin creates them; every Employee can read them), Receipts recorded by Admins and Workers, the history of each Product's Stock Movements in pages, newest first, and a health check. Every endpoint except `GET /health` and `POST /auth/login` requires a signed-in Employee.
 
 ## Requirements
 
@@ -102,7 +102,7 @@ A Session lasts seven days from login. Using it does not extend it. An Employee 
 
 Error bodies:
 
-- `400 {"error":"validation_error","details":[{"field":"email","message":"..."}]}`: an invalid body, including a body that is not JSON or is malformed JSON (`field` is `body` then).
+- `400 {"error":"validation_error","details":[{"field":"email","message":"..."}]}`: an invalid body, including a body that is not JSON or is malformed JSON (`field` is `body` then), or invalid query parameters of the history (`field` is the parameter name).
 - `401 {"error":"unauthorized"}`: no Session, an unknown Session, or an expired Session.
 - `401 {"error":"invalid_credentials"}`: an unknown email or a wrong password; the same body for both.
 - `403 {"error":"forbidden"}`: signed in, but the Role is not allowed.
@@ -184,7 +184,7 @@ The Product representation:
 - `stockLevel` is the current Stock Level, a JSON number in the Product's Unit: the Stock Level after the Product's latest Stock Movement ([ADR 0005](docs/adr/0005-stock-level-from-latest-stock-movement.md)). A new Product has a Stock Level of 0.
 - `createdAt` is ISO 8601 in UTC.
 
-A Product id in the path is a positive integer in decimal digits. Any other value (for example `abc`, `0`, `-1`, `1.5` or `01`) answers `404 {"error":"not_found"}`, like an id that does not exist. The Product endpoints ignore the query string.
+A Product id in the path is a positive integer in decimal digits. Any other value (for example `abc`, `0`, `-1`, `1.5` or `01`) answers `404 {"error":"not_found"}`, like an id that does not exist. The Product endpoints ignore the query string, except `GET /products/:id/movements`.
 
 #### `POST /products`
 
@@ -228,7 +228,7 @@ curl -i -b jar.txt http://localhost:3000/products/1
 
 ### Stock Movements
 
-A Stock Movement is a Receipt or a Write-off of one Product. It is never changed or deleted; a mistake is corrected with an opposite Stock Movement. The Stock Movement representation:
+A Stock Movement is a Receipt or a Write-off of one Product. It is never changed or deleted; a mistake is corrected with an opposite Stock Movement. There is no endpoint to change or delete a Stock Movement, and none to delete a Product: with a Session, `PATCH`, `PUT` or `DELETE` on `/products/:id/movements/:movementId` and `DELETE /products/:id` answer `404` like any unknown path. The Stock Movement representation:
 
 ```json
 {"id":7,"productId":1,"type":"receipt","quantity":2.5,"stockLevelAfter":12.5,"note":null,"recordedAt":"2026-03-01T10:00:00.000Z","recordedBy":{"id":2,"name":"Will Worker"}}
@@ -266,6 +266,41 @@ curl -i -b jar.txt -X POST http://localhost:3000/products/1/receipts \
   -d '{"quantity":2.5,"note":"from supplier"}'
 ```
 
+#### `GET /products/:id/movements`
+
+Requires a Session; Admin and Worker. Reads the history of one Product's Stock Movements, newest first, one page at a time.
+
+Query parameters:
+
+- `limit`: the most items on the page, an integer from 1 to 200. Default 50.
+- `before`: optional, a positive integer. Only Stock Movements with an id less than `before` are returned. Pass the `nextCursor` of the previous page. A `before` that is not the id of a Stock Movement of this Product is not an error; it is only the upper bound.
+
+Both are written in decimal digits without a leading zero, as the Product id in the path: `limit=050` and `before=01` are refused. A `before` greater than `Number.MAX_SAFE_INTEGER` (9007199254740991) is valid and works as that value: every Stock Movement id is smaller, so all Stock Movements of the Product are returned.
+
+Any other value (for example `limit=0`, `limit=201`, `limit=1.5`, `before=0` or `before=abc`), a repeated parameter (`limit=1&limit=2`) or an unknown parameter answers `400 validation_error`, with the parameter name as `field` for each one.
+
+The checks run in this order, and the first failure answers:
+
+1. Session: `401 {"error":"unauthorized"}`.
+2. Product exists: `404 {"error":"not_found"}`, whatever the query.
+3. Query: `400 validation_error`.
+
+On success: `200` with the page.
+
+```json
+{"items":[{"id":9,"productId":1,"type":"receipt","quantity":1,"stockLevelAfter":13.5,"note":null,"recordedAt":"2026-03-01T10:05:00.000Z","recordedBy":{"id":2,"name":"Will Worker"}}],"nextCursor":9}
+```
+
+- `items` are Stock Movement representations, sorted by id descending (newest first), at most `limit`. The `stockLevelAfter` of each item is the next older item's `stockLevelAfter` plus its quantity.
+- `nextCursor` is the id of the last item when older Stock Movements exist, otherwise `null`. A Product with no Stock Movements answers `{"items":[],"nextCursor":null}`.
+
+Pages are bounded by id, not by position. Following `nextCursor` as `before` returns every Stock Movement exactly once, and Stock Movements recorded while you page get higher ids, so they do not appear on later pages and do not shift them. To see them, start again without `before`.
+
+```sh
+curl -i -b jar.txt 'http://localhost:3000/products/1/movements?limit=20'
+curl -i -b jar.txt 'http://localhost:3000/products/1/movements?limit=20&before=9'
+```
+
 ### `GET /health`
 
 Reports whether the server and its database respond. It runs `select 1` against the database.
@@ -295,7 +330,8 @@ src/
     quantity.ts     exact conversion of API quantities to integer thousandths and back; Unit
                     decimal places and the quantity and Stock Level limits (ADR 0004)
     stock.ts        records Receipts in a BEGIN IMMEDIATE transaction (ADR 0005); body
-                    validation and the Stock Movement representation
+                    validation; reads one page of a Product's history and validates its
+                    query parameters; the Stock Movement representation
   sessions/
     sessions.ts     create, resolve and delete Sessions; delete expired Sessions
   cli/
@@ -310,7 +346,7 @@ src/
     auth.ts         POST /auth/login, POST /auth/logout, GET /auth/me
     employees.ts    POST /employees
     products.ts     POST /products, GET /products, GET /products/:id,
-                    POST /products/:id/receipts
+                    POST /products/:id/receipts, GET /products/:id/movements
 drizzle/            generated SQL migrations, committed to git; meta/_journal.json
                     is the drizzle-kit index the migrator reads
 tests/              Vitest + Supertest tests

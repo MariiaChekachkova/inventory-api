@@ -121,7 +121,7 @@ All body schemas are strict: an unknown field answers `400 validation_error` wit
 - **Quantity**: a JSON number (a string such as `"5"` is refused), greater than 0, at most 1,000,000. For `pcs` and `pack`: a whole number. For the other Units: at most three decimal places. A quantity with more decimal places is refused, never rounded.
 - **Note**: optional; a string or `null`. Trimmed. An empty string after trimming, `null` and a missing field are stored as `null`. At most 500 characters, counted as Unicode code points after trimming.
 - **Product id in the path**: a positive integer in decimal digits. Any other value answers `404 not_found`, as an id that does not exist.
-- **Paging parameters of the history**: `limit` is an integer from 1 to 200, default 50; `before` is a positive integer, optional. Any other value, a repeated parameter or an unknown query parameter answers `400 validation_error` with the parameter name as `field`. Endpoints that define no query parameters ignore the query string.
+- **Paging parameters of the history**: `limit` is an integer from 1 to 200, default 50; `before` is a positive integer, optional. Both are written in decimal digits without a leading zero, as the Product id in the path: `limit=050` and `before=01` are refused. A `before` greater than `Number.MAX_SAFE_INTEGER` (9007199254740991) is valid and works as that value: every Stock Movement id is smaller, so all Stock Movements of the Product are returned. Any other value, a repeated parameter or an unknown query parameter answers `400 validation_error` with the parameter name as `field`. Endpoints that define no query parameters ignore the query string.
 
 ### API contract
 

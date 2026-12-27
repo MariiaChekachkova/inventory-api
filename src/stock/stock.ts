@@ -1,7 +1,12 @@
-import { desc, eq, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, lt, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { Database } from "../db/client.js";
-import { products, stockMovements, type STOCK_MOVEMENT_TYPES } from "../db/schema.js";
+import {
+  employees,
+  products,
+  stockMovements,
+  type STOCK_MOVEMENT_TYPES,
+} from "../db/schema.js";
 import type { Employee } from "../employees/employees.js";
 import type { Unit } from "../products/products.js";
 import {
@@ -164,6 +169,113 @@ export function recordReceipt(
     },
     { behavior: "immediate" },
   );
+}
+
+export const DEFAULT_PAGE_LIMIT = 50;
+export const MAX_PAGE_LIMIT = 200;
+
+/** The paging parameters of the history. */
+export interface StockMovementPageQuery {
+  limit: number;
+  before?: number;
+}
+
+export type ParseStockMovementPageQueryResult =
+  | { ok: true; query: StockMovementPageQuery }
+  | { ok: false; error: "validation_error"; details: ValidationDetail[] };
+
+/** A positive integer in decimal digits, without a leading zero; anything else gives `undefined`. */
+function parsePositiveInteger(value: string): number | undefined {
+  return /^[1-9][0-9]*$/.test(value) ? Number(value) : undefined;
+}
+
+/**
+ * Validates the query of `GET /products/:id/movements`, as Express's `simple` query parser gives
+ * it: a string per parameter, or an array of strings for a repeated one.
+ *
+ * `limit`: an integer from 1 to 200, default 50. `before`: a positive integer, optional. A
+ * repeated parameter, any other value and an unknown parameter each give a detail with the
+ * parameter name as `field`, in the order of the query string.
+ *
+ * A `before` beyond `Number.MAX_SAFE_INTEGER` is still a valid upper bound. It reads as
+ * `Number.MAX_SAFE_INTEGER`, which is greater than every Stock Movement id, so the result is the
+ * same.
+ */
+export function parseStockMovementPageQuery(
+  query: Record<string, unknown>,
+): ParseStockMovementPageQueryResult {
+  const details: ValidationDetail[] = [];
+  const result: StockMovementPageQuery = { limit: DEFAULT_PAGE_LIMIT };
+  for (const [name, value] of Object.entries(query)) {
+    if (name !== "limit" && name !== "before") {
+      details.push({ field: name, message: "Unknown parameter" });
+    } else if (typeof value !== "string") {
+      details.push({ field: name, message: "Must be given once" });
+    } else if (name === "limit") {
+      const limit = parsePositiveInteger(value);
+      if (limit === undefined || limit > MAX_PAGE_LIMIT) {
+        details.push({ field: name, message: `Must be an integer from 1 to ${MAX_PAGE_LIMIT}` });
+      } else {
+        result.limit = limit;
+      }
+    } else {
+      const before = parsePositiveInteger(value);
+      if (before === undefined) {
+        details.push({ field: name, message: "Must be a positive integer" });
+      } else {
+        result.before = Math.min(before, Number.MAX_SAFE_INTEGER);
+      }
+    }
+  }
+  if (details.length > 0) return { ok: false, error: "validation_error", details };
+  return { ok: true, query: result };
+}
+
+/** One page of a Product's history: newest first. */
+export interface StockMovementPage {
+  items: StockMovement[];
+  /** The id of the last item when older Stock Movements exist, otherwise `null`. */
+  nextCursor: number | null;
+}
+
+/**
+ * Reads one page of the history of the Product `productId`: its Stock Movements with an id less
+ * than `before` (all, when `before` is missing), sorted by id descending, at most `limit`. Reads
+ * one row more than `limit` to know whether older Stock Movements exist. Uses the
+ * `(product_id, id)` index (ADR 0005).
+ *
+ * Paging by id, not by offset: Stock Movements recorded meanwhile get higher ids, so they never
+ * appear on a later page and never shift it.
+ */
+export function readStockMovementPage(
+  db: Database,
+  { productId, limit, before }: StockMovementPageQuery & { productId: number },
+): StockMovementPage {
+  const rows = db
+    .select({
+      id: stockMovements.id,
+      productId: stockMovements.productId,
+      type: stockMovements.type,
+      quantity: stockMovements.quantity,
+      stockLevelAfter: stockMovements.stockLevelAfter,
+      note: stockMovements.note,
+      recordedAt: stockMovements.recordedAt,
+      recordedBy: { id: employees.id, name: employees.name },
+    })
+    .from(stockMovements)
+    .innerJoin(employees, eq(employees.id, stockMovements.recordedBy))
+    .where(
+      and(
+        eq(stockMovements.productId, productId),
+        before === undefined ? undefined : lt(stockMovements.id, before),
+      ),
+    )
+    .orderBy(desc(stockMovements.id))
+    .limit(limit + 1)
+    .all();
+  const items = rows.slice(0, limit);
+  const nextCursor = rows.length > limit ? items[items.length - 1].id : null;
+  return { items, nextCursor };
 }
 
 export function toStockMovementRepresentation(
