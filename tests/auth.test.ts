@@ -87,10 +87,15 @@ describe("authentication", () => {
       const response = await login(ctx, { email: employee.email, password: PASSWORD });
 
       const [cookie] = parseSetCookie(response);
-      const expected = new Date(ctx.clock.now().getTime() + SEVEN_DAYS_MS);
-      expect(new Date(cookie.attributes.expires as string).getTime()).toBe(expected.getTime());
-      const [row] = ctx.db.select().from(sessions).all();
-      expect(row.expiresAt.getTime()).toBe(expected.getTime());
+      const expires = new Date(cookie.attributes.expires as string).getTime();
+      expect(expires).toBe(ctx.clock.now().getTime() + SEVEN_DAYS_MS);
+
+      // The Session itself ends at that moment: it works 1 ms before Expires and not at Expires.
+      const me = () => request(ctx.app).get("/auth/me").set("Cookie", cookieHeader(response));
+      ctx.clock.advance(expires - 1 - ctx.clock.now().getTime());
+      expect((await me()).status).toBe(200);
+      ctx.clock.advance(1);
+      expect((await me()).status).toBe(401);
     });
 
     it("ignores email case and surrounding spaces", async () => {

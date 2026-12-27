@@ -3,12 +3,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { count } from "drizzle-orm";
 import request from "supertest";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import { createDb, runMigrations } from "../src/db/client.js";
-import { employees } from "../src/db/schema.js";
 import { createEmployee } from "../src/employees/employees.js";
 import { LIGHT_HASH_PARAMS, PASSWORD } from "./helpers.js";
 
@@ -46,10 +44,27 @@ function migrate(databaseUrl: string): void {
   db.$client.close();
 }
 
-function employeeCount(databaseUrl: string): number {
+/**
+ * Checks through the HTTP seam that the CLI inserted no Employee. A probe Employee is seeded
+ * through the create function, signs in, and `GET /auth/me` must show `expectedId`. Employee
+ * ids auto-increment and are never reused, so any Employee the CLI had inserted would raise it.
+ */
+async function expectNextEmployeeId(databaseUrl: string, expectedId: number): Promise<void> {
   const db = createDb(databaseUrl);
   try {
-    return db.select({ n: count() }).from(employees).get()?.n ?? 0;
+    const probe = { email: "probe@shop.test", password: PASSWORD };
+    const seeded = await createEmployee(
+      db,
+      { ...probe, name: "Probe", role: "worker" },
+      { hashParams: LIGHT_HASH_PARAMS },
+    );
+    expect(seeded.ok).toBe(true);
+
+    const app = createApp({ db, clock: () => new Date(), cookieSecure: false });
+    const login = await request(app).post("/auth/login").send(probe);
+    expect(login.status).toBe(204);
+    const me = await request(app).get("/auth/me").set("Cookie", login.headers["set-cookie"]);
+    expect(me.body).toMatchObject({ id: expectedId, email: probe.email });
   } finally {
     db.$client.close();
   }
@@ -82,7 +97,7 @@ describe("admin:create CLI as a separate process", { timeout: 30_000 }, () => {
 
     expect(result.code).toBe(1);
     expect(result.stderr).toContain(missing);
-    expect(employeeCount(databaseUrl)).toBe(0);
+    await expectNextEmployeeId(databaseUrl, 1);
   });
 
   it("creates an Admin who can sign in, prints id and email, and never prints the password", async () => {
@@ -130,7 +145,7 @@ describe("admin:create CLI as a separate process", { timeout: 30_000 }, () => {
     expect(result.code).toBe(1);
     expect(result.stderr).toMatch(/email is (already )?taken/i);
     expect(result.stdout + result.stderr).not.toContain(PASSWORD);
-    expect(employeeCount(databaseUrl)).toBe(1);
+    await expectNextEmployeeId(databaseUrl, 2);
   });
 
   it.each([
@@ -146,7 +161,7 @@ describe("admin:create CLI as a separate process", { timeout: 30_000 }, () => {
     expect(result.code).toBe(1);
     expect(result.stderr).toMatch(new RegExp(`invalid ${field}`, "i"));
     expect(result.stdout + result.stderr).not.toContain(password);
-    expect(employeeCount(databaseUrl)).toBe(0);
+    await expectNextEmployeeId(databaseUrl, 1);
   });
 
   it.each([
